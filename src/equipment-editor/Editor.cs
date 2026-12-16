@@ -42,7 +42,7 @@ namespace Ys8Gear
         bool loading;
 
         static readonly Dictionary<string,SolidColorBrush> palette=new Dictionary<string,SolidColorBrush>();
-        static readonly FontFamily headingFace=new FontFamily("Microsoft YaHei UI, Microsoft YaHei"),bodyFace=new FontFamily("Segoe UI, Microsoft YaHei UI, Microsoft YaHei");
+        static readonly FontFamily headingFace=new FontFamily("Segoe UI Semibold, Microsoft YaHei UI, Microsoft YaHei"),bodyFace=new FontFamily("Segoe UI, Microsoft YaHei UI, Microsoft YaHei");
         [ThreadStatic] static ControlTemplate sharedTemplate;
         internal static SolidColorBrush ColorOf(string hex)
         {
@@ -81,7 +81,12 @@ namespace Ys8Gear
             sharedTemplate=new ControlTemplate(typeof(Button)){VisualTree=chrome};
             }
             b.Template=sharedTemplate;
-            b.MouseEnter+=(s,e)=>b.Opacity=b.IsEnabled?0.78:0.62;
+            b.FontFamily=bodyFace;b.FontWeight=primary?FontWeights.SemiBold:FontWeights.Normal;
+            ToolTipService.SetInitialShowDelay(b,380);
+            b.MouseEnter+=(s,e)=>b.Opacity=b.IsEnabled?0.89:0.62;
+            b.PreviewMouseLeftButtonDown+=(s,e)=>{if(b.IsEnabled)b.Opacity=.73;};
+            b.PreviewMouseLeftButtonUp+=(s,e)=>b.Opacity=b.IsEnabled?(b.IsMouseOver?.89:1):.62;
+            b.LostMouseCapture+=(s,e)=>b.Opacity=b.IsEnabled?(b.IsMouseOver?.89:1):.62;
             b.MouseLeave+=(s,e)=>b.Opacity=b.IsEnabled?1:0.62;
             b.IsEnabledChanged+=(s,e)=>b.Opacity=b.IsEnabled?1:0.62;
             return b;
@@ -502,7 +507,7 @@ namespace Ys8Gear
             int route=Workshop.Route(args.Length==1?args[0]:"--home");
             const string title="伊苏 VIII 修改器";
             bool first;
-            using(var single=new Mutex(true,@"Local\Ys8WorkshopR50",out first))
+            using(var single=new Mutex(true,@"Local\Ys8WorkshopR51",out first))
             {
                 if(!first){if(!quick)Workshop.Forward(route);return;}
                 try

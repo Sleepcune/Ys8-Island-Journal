@@ -56,9 +56,34 @@ namespace Ys8Gear {
         File.WriteAllText(Path.Combine(old,"personal.txt"),"keep");
         Assert(!Upgrade.Standard(old,48),"personal files block cleanup");
         Assert(!Upgrade.Standard(old,47),"wrong version blocked");
+        var baseline=Upgrade.Receipt(dir,49);
+        File.WriteAllText(Path.Combine(dir,"README.md"),"other");
+        Assert(!Upgrade.Rollback(old,48,49,baseline),"keep edited update");
+        Assert(!Upgrade.Rollback(old,48,49,""),"keep unknown install");
     }
     static void Test(string tmp){
         CheckUpgrade(Path.Combine(tmp,"install"));
+        var signed=System.Text.Encoding.ASCII.GetBytes("# Ys8-Island-Journal v1.2.3\nfixture-only\n");
+        var signature=Convert.FromBase64String("ESTNIvi5o4MACrDQR3aDKkX+FFyiWo5FeSg1/nVhZfKmwENnTlMGYSriG0MZ1A62Opykx/0zy+quf6DqSMczKqh4Xs5YI4EgDz8KeQDz8eYgtSKLdygicU5aNZCtyxmQVqjsTlkiz0QD5yzje262nWbR9PdFM5HS5U1QYXTIOGpwaYxvai1Z++90gaps4uF0K2v8wFDSz6RkP81NUJ5U3i9lnmDWSXQzRRDigcCpXoxXBo7s9QZgtHB1AvIt9mJ0Y003+cntjOnT6nIF1OPnFSnb0XSg43IpsdTbwsF6MAQ6Xv/Um4QEie9tX6OL0pMLkG7T7JQG0qaKbbD/IejuZpe0B3Tw87xSLvlSNAr5DYKmKuYNB38WAUA0eJByGfNT0a8Adpc2Ab3FMXuxrzu+CaHLmkR+/b+QufM688nIRAGYF6TweVApOOkyouv+R0C+tjR7vqDKpuRmBo7TjqcEUjkeG4MYe34PlQUHZwAPDRUTJboeAlDOcp1w1NWHLwA+");
+        Assert(Upgrade.VerifyManifest(signed,signature,"v1.2.3"),"signed release");
+        Assert(!Upgrade.VerifyManifest(signed,signature,"v1.2.4"),"reject replay under new tag");
+        signed[signed.Length-2]^=1;
+        Assert(!Upgrade.VerifyManifest(signed,signature,"v1.2.3"),"reject modified manifest");
+        Assert(!Upgrade.VerifyManifest(signed,new byte[0],"v1.2.3"),"signature required");
+        var pad=new PadState();var input=new PadState.Sample{buttons=192};
+        Assert(pad.Decode(input,10,false)==PadState.Command.None && pad.Decode(input,420,false)==PadState.Command.None,"ignore brief stick clicks");
+        Assert(pad.Decode(input,440,false)==PadState.Command.Open && pad.Decode(input,1000,true)==PadState.Command.None,"single chord opens");
+        input.buttons=8;
+        Assert(pad.Decode(input,1030,true)==PadState.Command.Right && pad.Decode(input,1240,true)==PadState.Command.None,"d-pad debounce");
+        input.buttons=0;input.y=-24000;
+        Assert(pad.Decode(input,1400,true)==PadState.Command.Down,"analog direction");
+        input.buttons=4096;input.y=0;
+        Assert(pad.Decode(input,1450,true)==PadState.Command.Accept && pad.Decode(input,1500,true)==PadState.Command.None,"A once");
+        input.buttons=8192;
+        Assert(pad.Decode(input,1510,true)==PadState.Command.Back,"B exit");
+        Assert(PadState.Move(0,PadState.Command.Left)==0 && PadState.Move(8,PadState.Command.Down)==8 && PadState.Move(4,PadState.Command.Down)==7,"panel edges");
+        pad.Reset();
+        Assert(pad.Decode(input,1800,true)==PadState.Command.None,"discard held B on focus change");
         var options=ReleaseOptions.Read(tmp);
         Assert(options.Encode()=="111","automatic by default");
         var newer=new PublicRelease{Tag="v2.0.0-rc.7",Preview=true};

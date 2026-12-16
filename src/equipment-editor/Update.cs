@@ -73,12 +73,28 @@ namespace Ys8Gear {
     internal static string Digest(byte[] data){
         using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(data)).Replace("-","");
     }
+    // Signature covers the exact SHA256SUMS.txt bytes, including the release tag.
+    internal const string Modulus="r0RZzJimlBaYZhd6VmC5QOGn7rQBPrzoNokgTqU51EoBCgUHsEndK61uimoezy4Z/Z4m0w8MBAlaC3tzivmimOE3U4C6LH7euGZ4hTtHY8toCYF8osKF6xmavM9eL/WdnxIJH8m6hDkS33RoSJ5DRZa3Ajbff9Asi6B50wyc4cqmN5xwB3kvvYomBB7ZRHCEoHPwzf3DEDPEQmPk2m3uAFyeFnHb+3JuVqhbwQczHhRLmM6z2mNtjuSb3qqmUEOSG/UGZ1iml35/WzvKqZh0uDXR5mN9mbMO4+eBtHfcijE533ozaOcGyYEkVMFsqr/RfVpnKWDMOHSGcy3wPJinP80OBl97fvK8GqJfGmzh+oe9xqHtbpJULLXyTHjuqLfzMTzung977NOUn/TWfz23jHKT9YBzDwP8Lp2zID/FmqyM8u3UQEDts5tbeEKshW4jyEDNN7lfckB/EU9sXyEsspQv61ory4HHSFrQ8OWUIYKHRkn3eT7xvb+xfyXgCNoV";
+    internal static bool VerifyManifest(byte[] bytes,byte[] signature,string tag){
+        if(bytes==null || signature==null || signature.Length!=384 || !PublicRelease.ValidTag(tag))return false;
+        if(!Encoding.ASCII.GetString(bytes).StartsWith("# Ys8-Island-Journal "+tag+"\n",StringComparison.Ordinal))return false;
+        try{
+            using(var rsa=new RSACng()){
+                rsa.ImportParameters(new RSAParameters{Modulus=Convert.FromBase64String(Modulus),Exponent=new byte[]{1,0,1}});
+                return rsa.VerifyData(bytes,signature,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+            }
+        }catch(CryptographicException){return false;}
+    }
     internal static int Install(PublicRelease release,Action<string> progress){
         if(PublicRelease.Compare(release.Tag,PublicRelease.Current)<=0)throw new InvalidDataException("已是最新版本。");
         string baseUrl=PublicRelease.Project+"/releases/download/"+release.Tag+"/";
         progress("正在读取校验清单…");
         string name,hash;
-        int next=Manifest(Encoding.ASCII.GetString(Retrieve(baseUrl+"SHA256SUMS.txt",16384,null)),PublicRelease.Revision,out name,out hash);
+        byte[] signed=Retrieve(baseUrl+"SHA256SUMS.txt",16384,null);
+        progress("正在核对发布签名…");
+        byte[] signature=Retrieve(baseUrl+"SHA256SUMS.txt.sig",512,null);
+        if(!VerifyManifest(signed,signature,release.Tag))throw new InvalidDataException("发布签名无效，已停止更新。");
+        int next=Manifest(Encoding.ASCII.GetString(signed),PublicRelease.Revision,out name,out hash);
         progress("正在下载 R"+next+"…");
         byte[] archive=Retrieve(baseUrl+name,Max,progress);
         progress("正在校验程序包并迁移键位…");
@@ -160,6 +176,21 @@ namespace Ys8Gear {
         return Files.All(x=>File.Exists(Path.Combine(dir,x))) &&
             Directory.EnumerateFileSystemEntries(dir).All(p=>File.Exists(p) && ClearPath(p) && allowed.Contains(Path.GetFileName(p)));
     }
+    internal static string Receipt(string folder,int revision){
+        if(!Standard(folder,revision))return "";
+        var files=Directory.GetFiles(folder).OrderBy(x=>x,StringComparer.Ordinal);
+        return string.Join("|",files.Select(p=>Path.GetFileName(p)+"="+Digest(File.ReadAllBytes(p))));
+    }
+    internal static bool Rollback(string parent,int from,int next,string receipt){
+        if(next<=from || string.IsNullOrEmpty(receipt) || Path.GetFileName(parent)!=Prefix+from || !ClearPath(parent))return false;
+        string dir=Sibling(parent,next);
+        if(Receipt(dir,next)!=receipt || !ReadKeys(parent).SequenceEqual(ReadKeys(dir)))return false;
+        var isolated=dir+".failed-"+Guid.NewGuid().ToString("N").Substring(0,8);
+        Directory.Move(dir,isolated);
+        try{FileSystem.DeleteDirectory(isolated,UIOption.OnlyErrorDialogs,RecycleOption.SendToRecycleBin,UICancelOption.ThrowException);}
+        catch(Exception){ /* Isolated from discovery even if the recycle bin is unavailable. */ }
+        return true;
+    }
     internal static bool Recycle(string dir,int from,string current,int revision){
         if(from>=revision || !Standard(dir,from) || Sibling(current,from)!=dir || !ClearPath(current) ||
             Path.GetFileName(current)!=Prefix+revision || !ReadKeys(current).SequenceEqual(ReadKeys(dir)))return false;
@@ -190,6 +221,7 @@ namespace Ys8Gear {
         releaseNotes.Text="更新时请保持游戏和存档副本工具关闭。";
         versionLine.Text="正在查询 GitHub…";
         int installed=0;
+        string receipt=null;
         try{
             var r=selected??await Task.Run(()=>PublicRelease.Fetch(preview));
             RecordCheck(r);
@@ -199,20 +231,34 @@ namespace Ys8Gear {
             }
             if(Upgrade.InUse()){versionLine.Text="请退出游戏和副本工具后再更新。";return;}
             installed=await Task.Run(()=>Upgrade.Install(r,ProgressUpdate));
-            if(Upgrade.InUse())throw new IOException();
+            receipt=await Task.Run(()=>Upgrade.Receipt(Upgrade.Sibling(KeyTransfer.AppDir,installed),installed));
+            if(string.IsNullOrEmpty(receipt) || Upgrade.InUse())throw new IOException();
             versionLine.Text="正在等待 R"+installed+" 启动…";
             await OpenUpgrade(installed,remove);
         }catch(WebException){versionLine.Text="下载失败，请检查网络或打开发布页。";}
         catch(InvalidDataException e){versionLine.Text=e.Message;}
         catch(IOException e){versionLine.Text=installed>0?"新版未完成交接，旧版已保留。":"目录写入失败，请检查文件占用或权限。错误码 "+(e.HResult&65535);}
         catch(Exception){versionLine.Text=installed>0?"新版未完成交接，请检查 R"+installed+" 文件夹。":"更新未完成，请检查目录权限与磁盘空间。";}
-        finally{
+        finally{FinishTransfer(installed,receipt);}
+    }
+    async void FinishTransfer(int installed,string receipt){
+            if(updating && installed>0 && receipt!=null){
+                try{
+                    string path=Path.Combine(Upgrade.Sibling(KeyTransfer.AppDir,installed),Upgrade.Exe);
+                    bool busy=Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path)).Any(p=>{
+                        using(p){try{return !p.HasExited && string.Equals(p.MainModule.FileName,path,StringComparison.OrdinalIgnoreCase);}catch(Exception){return true;}}
+                    });
+                    if(!busy && await Task.Run(()=>Upgrade.Rollback(KeyTransfer.AppDir,PublicRelease.Revision,installed,receipt))){
+                        versionLine.Text="启动未完成，已回到 R"+PublicRelease.Revision;
+                        releaseNotes.Text="原版与键位已保留，可重新更新。";
+                    }else releaseNotes.Text="已保留当前版本。新版仍运行或文件已变化，请检查新版目录。";
+                }catch(Exception){releaseNotes.Text="旧版仍可使用，新版目录需检查。";}
+            }
             if(updating){
                 transferProgress.Visibility=Visibility.Collapsed;transferProgress.IsIndeterminate=false;
                 updating=false;IsEnabled=true;
                 if(releaseNotes.Text.StartsWith("更新时"))releaseNotes.Text="当前版本已保留。";
             }
-        }
     }
     async Task OpenUpgrade(int next,bool remove){
         string folder=Upgrade.Sibling(KeyTransfer.AppDir,next),token=Guid.NewGuid().ToString("N");
@@ -222,7 +268,10 @@ namespace Ys8Gear {
             var info=new ProcessStartInfo(Path.Combine(folder,Upgrade.Exe),"--support"){UseShellExecute=false,WorkingDirectory=folder};
             info.EnvironmentVariables[Upgrade.Env]=token+" "+Process.GetCurrentProcess().Id+" "+PublicRelease.Revision+" "+(remove?"1":"0");
             using(var child=Process.Start(info)){
-                bool ok=await Task.Run(()=>ready.WaitOne(25000));
+                bool ok=await Task.Run(()=>{
+                    for(int i=0;i<100;i++){if(ready.WaitOne(250))return true;if(child.HasExited)break;}
+                    return false;
+                });
                 if(!ok || child.HasExited || Upgrade.InUse())throw new IOException();
                 updating=false;IsEnabled=true;
                 EventHandler done=(s,e)=>accept.Set();

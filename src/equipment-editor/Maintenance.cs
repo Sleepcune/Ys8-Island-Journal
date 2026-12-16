@@ -12,8 +12,8 @@ using System.Web.Script.Serialization;
 namespace Ys8Gear {
  internal sealed class PublicRelease {
     internal const string Project="https://github.com/Sleepcune/Ys8-Island-Journal";
-    internal const string Current="v1.0.0-rc.5";
-    internal const int Revision=50;
+    internal const string Current="v1.0.0-rc.6";
+    internal const int Revision=51;
     internal string Tag,Summary;
     internal bool Preview;
     internal string Page{get{return Project+"/releases/tag/"+Tag;}}
@@ -132,7 +132,7 @@ namespace Ys8Gear {
     static string Download(string url,string accept){
         if((int)ServicePointManager.SecurityProtocol!=0)ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
         var request=(HttpWebRequest)WebRequest.Create(url);
-        request.UserAgent="Ys8-Island-Journal/50";
+        request.UserAgent="Ys8-Island-Journal/51";
         request.Accept=accept;
         request.AllowAutoRedirect=false;
         request.Timeout=9000;request.ReadWriteTimeout=9000;

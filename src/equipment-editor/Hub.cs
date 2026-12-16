@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 
 namespace Ys8Gear {
  internal sealed partial class Workshop {
-    const string HubTitle="伊苏 VIII 修改器  ·  R50";
+    const string HubTitle="伊苏 VIII 修改器  ·  R51";
     const int Navigate=0x8000+431;
     static readonly string[] names={"实时背包","换装方案","战斗辅助","探索与村落","地点速传","地图传送","人物与技能","装备属性","难度与成就","海岛试炼","冒险总览","快捷键","方案与开关","存档时光机","冒险能力","更新与诊断"};
     static readonly string[] routes={"--workshop","--sets","--assist","--island","--places","--map","--character","--equipment","--journey","--trials","--home","--keys","--plans","--vault","--adventure","--support"};
@@ -153,7 +153,7 @@ namespace Ys8Gear {
     }
     void SelectPage(int n){
         try{
-            HideOffer();finder.Visibility=Visibility.Collapsed;
+            layoutSheet.Visibility=Visibility.Collapsed;HideOffer();finder.Visibility=Visibility.Collapsed;
             if(n!=5 && tabIndex==5)releaseMesh=DateTime.UtcNow.AddSeconds(40);
             bool resume=n==8 && journey!=null && tabIndex!=8;
             if(capture>=0)ShowKeys();
@@ -167,7 +167,7 @@ namespace Ys8Gear {
                 button.Foreground=active?Brushes.White:Editor.ColorOf("#214D67");
             }
             Say("");
-            if(n==10 || n==12){RefreshConsole();ShowActive();}
+            if(n==10 || n==12){RefreshConsole();ShowActive();if(n==10)UpdateBanner();}
             if(n==13)RefreshVault();
             if(n==14)PaintTools();
             if(n==15)RefreshTransfer();

@@ -96,7 +96,7 @@ namespace Ys8Gear {
         finally{generate.IsEnabled=true;}
     }
     void StoreReport(){
-        var dialog=new Microsoft.Win32.SaveFileDialog{Title="保存诊断报告",DefaultExt=".txt",Filter="文本文件|*.txt",FileName="Ys8-R50-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt"};
+        var dialog=new Microsoft.Win32.SaveFileDialog{Title="保存诊断报告",DefaultExt=".txt",Filter="文本文件|*.txt",FileName="Ys8-R51-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt"};
         if(dialog.ShowDialog(this)!=true)return;
         if(!string.Equals(Path.GetExtension(dialog.FileName),".txt",StringComparison.OrdinalIgnoreCase) || File.Exists(dialog.FileName))
             throw new IOException("请指定一个新的 .txt 文件。");
@@ -105,7 +105,7 @@ namespace Ys8Gear {
         Say("诊断报告已保存。");
     }
     FrameworkElement MaintenancePage(){
-        var label=Stack(T("海岛手记",22),Sub("R50   ·   "+PublicRelease.Current));
+        var label=Stack(T("海岛手记",22),Sub("R51   ·   "+PublicRelease.Current));
         label.VerticalAlignment=VerticalAlignment.Center;label.Margin=new Thickness(20,10,0,0);
         var head=new Border{CornerRadius=new CornerRadius(16),Height=92,Child=label,
             Background=new ImageBrush(Scene.Art(theme)){Stretch=Stretch.Fill}};

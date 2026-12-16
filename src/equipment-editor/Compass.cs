@@ -9,6 +9,17 @@ using System.Windows.Input;
 using System.Windows.Media;
 namespace Ys8Gear {
  public sealed partial class LiveGear {
+    internal bool HomeVitals(out string hp,out string sp){
+        hp=sp="—";
+        try{
+            var actor=Inspect(LeaderIndex);
+            int limit=Math.Max(100,Math.Min(200,Num(engine+0x2c711c))),amount=Num(actor.Manager+0x20e58);
+            if(actor.Actor!=leader || amount<0 || amount>limit*100 || !Stable(actor))return false;
+            hp=actor.Hp.ToString("0.#")+" / "+actor.Maximum(actor.Values[0]).ToString("0.#");
+            sp=(amount/100.0).ToString("0.00")+" / "+limit.ToString("0.00");
+            return true;
+        }catch(IOException){return false;}catch(InvalidOperationException){return false;}
+    }
     internal string Captain(){
         var here=PlayerSpot();if(here==null)return "等待读取地图";
         int level=Num(leader+0x1080),mode=TrialFlag(404),ext=TrialFlag(488);
@@ -104,7 +115,8 @@ namespace Ys8Gear {
         }catch(Exception){Say("无法加载偏好，暂用默认配置。",true);}
         for(int i=0;i<names.Length;i++){
             int id=i;if(id==10)continue;
-            navButtons[id].ToolTip="右键收藏或取消收藏";
+            string[] descriptions={"查询持有量、生成道具与修改数量","保存装备搭配与切换套装","闪避、格挡、跳跃和掉落","地图、宝箱、图鉴与设施","常用地点与宝箱导航","地图选点、楼层和标记","队友、等级、属性与技能","穿戴装备和特殊效果","难度、成就与旅程记录","单场练习和首领连战","","编辑键位与手柄提示","保存方案、查看已开启功能","存档备份与恢复","同时使用多种冒险能力","检查版本、迁移键位与导出报告"};
+            navButtons[id].ToolTip=descriptions[id]+"\n右键固定到首页或移除";
             navButtons[id].PreviewMouseRightButtonUp+=(s,e)=>{e.Handled=true;Pin(id);};
         }
         var dock=new DockPanel();
@@ -153,7 +165,8 @@ namespace Ys8Gear {
     }
     FrameworkElement PinStrip(){
         ShowPins();activeLink.Height=32;activeLink.FontSize=14;activeLink.Click+=(s,e)=>SelectPage(12);
-        var strip=Row("61,*,146",Sub("★  常用"),pinsRow,activeLink);strip.Margin=new Thickness(5,0,0,10);return strip;
+        var edit=Do("布局",EditHome);edit.ToolTip="显示、隐藏或重排功能卡与常用入口";edit.Height=32;edit.FontSize=14;
+        var strip=Row("61,*,76,116",Sub("★  常用"),pinsRow,edit,activeLink);strip.Margin=new Thickness(5,0,0,10);return strip;
     }
     void ToggleFinder(){
         if(finder.Visibility==Visibility.Visible){finder.Visibility=Visibility.Collapsed;navButtons[tabIndex].Focus();return;}
@@ -195,6 +208,10 @@ namespace Ys8Gear {
         string s="等待游戏读档";
         try{if(Ready)s=live.Captain();}catch(IOException){s="场景切换中";}
         if(heroLine.Text!=s)heroLine.Text=s;
+        string hp="—",sp="—";
+        passiveVitals=Ready && live.HomeVitals(out hp,out sp);
+        if(hpNumber.Text!=hp)hpNumber.Text=hp;
+        if(spNumber.Text!=sp)spNumber.Text=sp;
     }
     void BackgroundStep(){
         bool idle=live==null || !live.Active;
@@ -281,7 +298,7 @@ namespace Ys8Gear {
         if(trials!=null && trials.Run.Active)tools.Add("海岛试炼");
         string toolLine=tools.Count==0?"暂无运行中的工具":string.Join("   ·   ",tools);
         if(servicesText.Text!=toolLine)servicesText.Text=toolLine;
-        string title="已启用    "+a.Count+"    ›";
+        string title="已启用  "+a.Count+"  ›";
         if((string)activeLink.Content!=title)activeLink.Content=title;
     }
     void ResetManaged(){

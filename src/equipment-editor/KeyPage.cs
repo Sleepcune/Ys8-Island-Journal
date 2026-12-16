@@ -54,7 +54,7 @@ namespace Ys8Gear {
         var dock=new DockPanel();
         var bar=Row("*,119,105,109",T("快捷键",23),B("恢复默认",()=>{draftKeys=BindingKeys.Factory();ShowKeys();}),
             B("放弃更改",()=>{draftKeys=Enumerable.Range(0,25).Select(BindingKeys.Code).ToArray();ShowKeys();Say("");}),Do("保存",SaveKeys,true));
-        var top=PanelCard(bar,Sub("选择按键后直接输入   ·   Delete 清除   ·   Esc 取消"));
+        var top=PanelCard(bar,Row("*,120,179",Sub("选择后按键   ·   Delete 清除   ·   Esc 取消"),ControllerOption(),Sub("按住 L3 + R3 打开面板")));
         top.Margin=new Thickness(0,0,0,14);DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         Func<string,int[],Border> section=(name,ids)=>{
             var list=new StackPanel();var head=T(name,18);head.Margin=new Thickness(0,0,0,8);list.Children.Add(head);

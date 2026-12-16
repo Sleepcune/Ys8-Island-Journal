@@ -101,7 +101,7 @@ namespace Ys8Gear
             catalog=cat;
             MinWidth=650;MinHeight=445;WindowStartupLocation=WindowStartupLocation.CenterScreen;
             FontFamily=new FontFamily("Segoe UI, Microsoft YaHei UI, Microsoft YaHei");FontSize=15;
-            TextOptions.SetTextFormattingMode(this,TextFormattingMode.Ideal);
+            TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
             TextOptions.SetTextRenderingMode(this,TextRenderingMode.Grayscale);
             Foreground=Editor.ColorOf("#174662");UseLayoutRounding=true;
             using(var style=typeof(Editor).Assembly.GetManifestResourceStream("Fields.xaml"))

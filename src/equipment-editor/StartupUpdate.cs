@@ -54,7 +54,6 @@ namespace Ys8Gear {
     ProgressBar transferProgress;
     string lastCheck="";
     Border homeCover;
-    RowDefinition mainRow,speedRow;
     ScrollViewer homeScroll;
     Border[] homeCards;
     readonly Grid bulletin=new Grid();
@@ -63,13 +62,12 @@ namespace Ys8Gear {
         if(homeCover==null)return;
         homeCover.Height=visible?106:130;
         homeCover.Margin=new Thickness(0,0,0,visible?6:10);
-        mainRow.MinHeight=visible?235:276;speedRow.MinHeight=visible?100:115;
+        ArrangeHome(visible);
         foreach(Border card in homeCards){
             card.Padding=visible?new Thickness(18,9,18,9):new Thickness(21,17,21,17);
             var lines=((StackPanel)card.Child).Children;
             for(int i=1;i<lines.Count;i++)((FrameworkElement)lines[i]).Margin=new Thickness(0,visible?7:12,0,0);
         }
-        homeScroll.VerticalScrollBarVisibility=visible?ScrollBarVisibility.Auto:ScrollBarVisibility.Disabled;
     }
     void ShowBulletin(PublicRelease candidate){
         HideOffer();offered=candidate;
@@ -204,7 +202,7 @@ namespace Ys8Gear {
             var candidate=await Task.Run(()=>PublicRelease.Fetch(options.Preview,true));
             if(!IsLoaded || manualRelease || updating || id!=queryId)return;
             RecordCheck(candidate);
-            if(options.Offer(candidate) && tabIndex==10 && finder.Visibility!=Visibility.Visible)ShowBulletin(candidate);
+            if(options.Offer(candidate) && tabIndex==10 && layoutSheet.Visibility!=Visibility.Visible && finder.Visibility!=Visibility.Visible)ShowBulletin(candidate);
             else if(options.Offer(candidate) && tabIndex==15)OpenChangeCard(candidate);
             else if(options.Offer(candidate))Say("发现新版 "+candidate.Tag+"，可在「更新与诊断」查看改动。");
         }catch(Exception){/* Background checks are best effort. Manual checks report network errors. */}

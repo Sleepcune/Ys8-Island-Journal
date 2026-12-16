@@ -36,6 +36,7 @@ namespace Ys8Gear {
         speedInfo=T("原速",13),xpInfo=T("1 倍",13),notice=T("",13);
     readonly int[] choiceIds={105,110,125,126};
     string previous;
+    bool passiveVitals;
     bool standby;
     int firstCommand;
     void InitStandby(){
@@ -92,6 +93,20 @@ namespace Ys8Gear {
     }
     Button ActionKey(int id,string text,bool accent=false){
         var b=B(text,()=>SendAction(id),accent);commands.Add(id,b);b.IsEnabled=false;
+        string tip;
+        switch(id){
+            case 101:tip="连接已运行的游戏，启用战斗与速度控制";break;
+            case 102:tip="还原本次连接修改的战斗开关，随后断开连接";break;
+            case 136:tip="游戏标题界面可直接加载最新的有效存档";break;
+            case 120:tip="立即重新读取生命值与 SP";break;
+            case 135:tip="切换恢复生命和 SP 时的提示";break;
+            case 134:tip="鱼上钩后将进度推到接近满格，最后一步由你完成";break;
+            case 127:tip="快速应用轻松战斗方案";break;
+            case 130:tip="同时锁定生命和 SP";break;
+            case 128:tip="还原战斗设置，已产生的存档变化不会撤销";break;
+            default:tip=text;break;
+        }
+        b.ToolTip=tip;ToolTipService.SetShowOnDisabled(b,true);
         System.Windows.Automation.AutomationProperties.SetAutomationId(b,"ys"+id);return b;
     }
     ComboBox Choice(int id,params string[] entries){
@@ -126,7 +141,10 @@ namespace Ys8Gear {
             commands[102].Content=pendingRestore?"重试恢复":"断开还原";
             ToggleLabel(123,"锁血",v.status[2]!=0);ToggleLabel(124,"锁 SP",v.status[3]!=0);
             ToggleLabel(135,"恢复提示",v.status[4]!=0);ToggleLabel(134,"轻松收线",v.status[5]!=0);
-            hpNumber.Text=v.hp;spNumber.Text=v.sp;speedInfo.Text=v.speed;xpInfo.Text=v.xp;
+            if(!passiveVitals && hpNumber.Text!=v.hp)hpNumber.Text=v.hp;
+            if(!passiveVitals && spNumber.Text!=v.sp)spNumber.Text=v.sp;
+            if(speedInfo.Text!=v.speed)speedInfo.Text=v.speed;
+            if(xpInfo.Text!=v.xp)xpInfo.Text=v.xp;
             if(v.notice!=previous){
                 previous=v.notice;
                 notice.Text=String.IsNullOrWhiteSpace(previous)?"从 Steam 启动游戏后，在标题画面点「继续游戏」。":previous.Replace("\r\n","  ·  ");
@@ -173,7 +191,7 @@ namespace Ys8Gear {
         var pins=PinStrip();DockPanel.SetDock(pins,Dock.Top);stack.Children.Add(pins);
         DockPanel.SetDock(bulletin,Dock.Top);stack.Children.Add(bulletin);
         var tail=new DockPanel{Margin=new Thickness(2,11,1,1)};
-        var copy=Do("存档副本",()=>SendAction(129));copy.Width=105;DockPanel.SetDock(copy,Dock.Right);tail.Children.Add(copy);
+        var copy=Do("存档副本",()=>SendAction(129));copy.ToolTip="用单独的副本编辑存档素材，保留原文件";copy.Width=105;DockPanel.SetDock(copy,Dock.Right);tail.Children.Add(copy);
         var swatches=Palette();DockPanel.SetDock(swatches,Dock.Right);tail.Children.Add(swatches);
         notice.MaxHeight=43;notice.VerticalAlignment=VerticalAlignment.Center;notice.Margin=new Thickness(6,0,10,0);
         notice.TextTrimming=TextTrimming.CharacterEllipsis;tail.Children.Add(notice);DockPanel.SetDock(tail,Dock.Bottom);stack.Children.Add(tail);
@@ -195,14 +213,10 @@ namespace Ys8Gear {
             Row("*,90,91",Choice(105,"1.25 倍","1.5 倍","2 倍","3 倍","4 倍","5 倍"),ActionKey(103,"加速"),ActionKey(104,"原速")));
         var xp=PanelCard(BlockTitle("\uE9D9","经验倍率",xpInfo),
             Row("*,109",Choice(110,"1 倍","2 倍","3 倍","5 倍","10 倍"),ActionKey(112,"还原")));
-        var grid=new Grid();
-        grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star),MinHeight=276});
-        grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(14)});
-        grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(0.41,GridUnitType.Star),MinHeight=115});
-        var low=Row("*,*",speed,xp);Grid.SetRow(low,2);grid.Children.Add(low);grid.Children.Add(Row("*,*",left,fight));
-        stack.Children.Add(grid);
-        mainRow=grid.RowDefinitions[0];speedRow=grid.RowDefinitions[2];homeCards=new[]{left,fight,speed,xp};
-        homeScroll=new ScrollViewer{Content=stack,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        homeCards=new[]{left,fight,speed,xp};
+        stack.Children.Add(homeGrid);
+        homeScroll=new ScrollViewer{Content=stack,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        LoadLayout();ArrangeHome(false);
         return homeScroll;
     }
     readonly TextBlock oneHitHint=Sub("");

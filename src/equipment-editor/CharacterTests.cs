@@ -494,6 +494,11 @@ namespace Ys8Gear
             Check(File.Exists(Path.Combine(root,@"Ys8-ModProject\equipment\plans46.txt")),"plans persist");
             Call(w,"SelectPage",13);w.UpdateLayout();
             Check(((ListBox)Get(w,"copies")).Items.Count>=1,"history visible");
+            Call(w,"SelectPage",10);w.UpdateLayout();
+            Call(w,"ApplyTint",2,false);Check(((Grid)Get(w,"homeGrid")).Children.Count==4,"home layout cards");
+            Call(w,"EditHome");w.UpdateLayout();Check(((Border)Get(w,"layoutSheet")).Visibility==Visibility.Visible,"home layout editor");Render(w,Path.Combine(dest,"layout.png"));
+            Call(w,"SelectPage",11);w.UpdateLayout();Check((bool)Get(w,"padEnabled"),"controller settings");Render(w,Path.Combine(dest,"pad-settings.png"));
+            Call(w,"SelectPage",10);w.UpdateLayout();
             Call(w,"SelectPage",10);
             Call(w,"ApplyTint",2,false);
             Render(w,Path.Combine(dest,"evening.png"));
