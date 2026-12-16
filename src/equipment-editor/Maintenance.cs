@@ -12,8 +12,8 @@ using System.Web.Script.Serialization;
 namespace Ys8Gear {
  internal sealed class PublicRelease {
     internal const string Project="https://github.com/Sleepcune/Ys8-Island-Journal";
-    internal const string Current="v1.0.0-rc.4";
-    internal const int Revision=49;
+    internal const string Current="v1.0.0-rc.5";
+    internal const int Revision=50;
     internal string Tag,Summary;
     internal bool Preview;
     internal string Page{get{return Project+"/releases/tag/"+Tag;}}
@@ -22,6 +22,7 @@ namespace Ys8Gear {
         public bool draft {get;set;}
         public bool prerelease {get;set;}
         public string body {get;set;}
+        public string name {get;set;}
     }
     static readonly Regex VersionForm=new Regex(@"\Av(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})(?:-(alpha|beta|rc)\.(0|[1-9][0-9]{0,7}))?\z",RegexOptions.CultureInvariant);
     static int[] Parts(string tag){
@@ -37,6 +38,52 @@ namespace Ys8Gear {
         for(int i=0;i<x.Length;i++)if(x[i]!=y[i])return x[i].CompareTo(y[i]);
         return 0;
     }
+    internal string Heading;
+    internal static bool ValidTag(string tag){return Parts(tag)!=null;}
+    static string Clean(string s){
+        string line=Regex.Replace(s,@"<[^>\r\n]{1,1024}>"," ");
+        line=WebUtility.HtmlDecode(line);
+        line=Regex.Replace(line,@"!?\[([^\]]{1,300})\]\([^)]{1,1000}\)","$1");
+        line=Regex.Replace(line,@"https?://\S+","");
+        line=Regex.Replace(line,@"[\u200b-\u200f\u202a-\u202e\u2066-\u2069]","");
+        line=Regex.Replace(line.Replace("**","").Replace("__","").Replace("\u0060",""),@"\s+"," ").Trim();
+        return Regex.Replace(line,@"^(?:[#>*•+\-\s]+|\d{1,2}\.\s+)","").Trim();
+    }
+    internal static PublicRelease Describe(string tag,bool preview,string title,string body,bool html){
+        string raw=body??"";
+        if(raw.Length>16384)raw=raw.Substring(0,16384);
+        string label=Clean((title??"").Substring(0,Math.Min(160,(title??"").Length)));
+        var rev=Regex.Match(label+" "+raw.Substring(0,Math.Min(120,raw.Length)),@"\bR[1-9]\d{0,5}\b");
+        var info=new PublicRelease{Tag=tag,Preview=preview,Heading=rev.Success?rev.Value:tag};
+        if(html){
+            raw=Regex.Replace(raw,@"(?is)<(style|script|pre)\b[^>]*>.*?</\1>","");
+            raw=Regex.Replace(raw,@"(?i)</(?:li|p|div|h[1-6])>|<br\s*/?>","\n");
+        }
+        var lines=new List<string>();
+        foreach(string part in raw.Split('\n')){
+            string line=Clean(part);
+            if(line.Length==0 || line==label || line==tag)continue;
+            if(Regex.IsMatch(line,@"^(?:海岛手记\s*)?R\d+\s*(?:公开测试版|正式版|测试版|版本更新)?$|^(?:本次更新|更新内容|更新亮点|主要改动|新功能|What's new)[：:]?$",RegexOptions.IgnoreCase))continue;
+            if(Regex.IsMatch(line,@"^(?:下载与升级|如何安装|安装与升级|适用 Windows|从 R\d+ 升级|项目自有|完整源码|SHA256SUMS|已知限制|升级方法|安装说明|兼容性说明|R\d+ 及更早版本)"))break;
+            foreach(var segment in line.Length>54?Regex.Split(line,@"(?<=[。！？])"):new[]{line}){
+                string sentence=segment.Trim();
+                if(sentence.Length<2 || lines.Contains(sentence))continue;
+                if(sentence.Length>78){
+                    int cut=sentence.LastIndexOfAny(new[]{'。','，','；',' '},74);
+                    sentence=sentence.Substring(0,cut>=34?cut:74).TrimEnd('，','。')+"…";
+                }
+                lines.Add(sentence);
+                if(lines.Count==3)break;
+            }
+            if(lines.Count==3)break;
+        }
+        if(lines.Count==0){
+            string fallback=Regex.Replace(label,@"^(?:海岛手记\s*)?R\d+\s*[·\-\s]*","").Trim();
+            lines.Add(fallback.Length>1 && fallback!=tag && fallback.Length<=78?fallback:"此版本没有简短说明，可在发布页查看详情。");
+        }
+        info.Summary=string.Join("\n",lines);
+        return info;
+    }
     internal static PublicRelease Select(string json,bool preview){
         var list=new JavaScriptSerializer{MaxJsonLength=2097152,RecursionLimit=36}.Deserialize<Entry[]>(json);
         if(list==null)throw new InvalidDataException();
@@ -46,8 +93,7 @@ namespace Ys8Gear {
             bool test=item.prerelease || item.tag_name.Contains("-");
             if(!preview && test)continue;
             if(best!=null && Compare(best.Tag,item.tag_name)>=0)continue;
-            var lines=(item.body??"").Split('\n').Select(x=>x.Trim().TrimStart('#','-','*',' ')).Where(x=>x.Length>0 && !x.Contains("http") && x.Length<=150).Take(3);
-            best=new PublicRelease{Tag=item.tag_name,Preview=test,Summary=string.Join("\n",lines)};
+            best=Describe(item.tag_name,test,item.name,item.body,false);
         }
         return best;
     }
@@ -66,7 +112,9 @@ namespace Ys8Gear {
             if(!url.StartsWith(prefix,StringComparison.Ordinal))continue;
             var tag=url.Substring(prefix.Length);
             if(Parts(tag)==null || (!preview && tag.Contains("-")) || (best!=null && Compare(tag,best.Tag)<=0))continue;
-            best=new PublicRelease{Tag=tag,Preview=tag.Contains("-"),Summary="通过 GitHub 近期发布订阅核对，详情请查看发布页。"};
+            var title=entry["title",atom];
+            var content=entry["content",atom]??entry["summary",atom];
+            best=Describe(tag,tag.Contains("-"),title==null?null:title.InnerText,content==null?null:content.InnerText,true);
         }
         return best;
     }
@@ -84,7 +132,7 @@ namespace Ys8Gear {
     static string Download(string url,string accept){
         if((int)ServicePointManager.SecurityProtocol!=0)ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
         var request=(HttpWebRequest)WebRequest.Create(url);
-        request.UserAgent="Ys8-Island-Journal/49";
+        request.UserAgent="Ys8-Island-Journal/50";
         request.Accept=accept;
         request.AllowAutoRedirect=false;
         request.Timeout=9000;request.ReadWriteTimeout=9000;

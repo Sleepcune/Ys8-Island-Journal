@@ -63,6 +63,25 @@ namespace Ys8Gear {
         Assert(options.Encode()=="111","automatic by default");
         var newer=new PublicRelease{Tag="v2.0.0-rc.7",Preview=true};
         Assert(options.Offer(newer),"preview notification");
+        var skip=Path.Combine(tmp,ReleaseOptions.SkipFile);
+        File.WriteAllText(skip,newer.Tag);
+        var suppressed=ReleaseOptions.Read(tmp);
+        Assert(!suppressed.Offer(newer),"remember exact tag");
+        Assert(suppressed.Offer(new PublicRelease{Tag="v2.0.0-rc.8",Preview=true}),"next rc still offered");
+        Assert(suppressed.Offer(new PublicRelease{Tag="v2.0.0"}),"stable after skipped rc");
+        File.WriteAllText(skip,"");
+        Assert(ReleaseOptions.Read(tmp).Offer(newer),"restore prompt");
+        File.WriteAllText(skip,"../../not-a-tag");
+        Assert(ReleaseOptions.Read(tmp).Skipped=="","invalid skip ignored");
+        File.WriteAllText(skip,PublicRelease.Current);
+        Assert(ReleaseOptions.Read(tmp).Skipped=="","obsolete skip ignored");
+        var parsed=PublicRelease.Select("[{\"tag_name\":\"v2.0.0\",\"name\":\"海岛手记 R99 · 更新\",\"body\":\"## R99 公开测试版\\n- **启动**更快\\n- 支持[跳过](https://example.org)\\n- 可恢复提醒\\n## 下载与升级\\n安装步骤\"}]",true);
+        Assert(parsed.Heading=="R99" && parsed.Summary=="启动更快\n支持跳过\n可恢复提醒","clean markdown and limit to three changes");
+        var feed=PublicRelease.Feed("<feed xmlns='http://www.w3.org/2005/Atom'><entry><title>海岛手记 R99</title><link href='"+PublicRelease.Project+"/releases/tag/v2.0.0'/><content type='html'>&lt;h2&gt;R99 公开测试版&lt;/h2&gt;&lt;li&gt;启动更快&lt;/li&gt;&lt;li&gt;支持跳过&lt;/li&gt;&lt;li&gt;可恢复提醒&lt;/li&gt;</content></entry></feed>",true);
+        Assert(parsed.Summary==feed.Summary && parsed.Heading==feed.Heading,"feed and API match");
+        Assert(PublicRelease.Describe("v2.0.0",false,"","",false).Summary.Length>0,"empty notes fallback");
+        Assert(PublicRelease.Describe("v2.0.0",false,null,new string('X',900),false).Summary.Length<80,"bound long notes");
+        Assert(PublicRelease.Describe("v2.0.0",false,null,"<script>hidden</script><p>one &amp; two</p>",true).Summary=="one & two","ignore active markup");
         Assert(!options.Offer(null),"empty feed silent");
         Assert(!options.Offer(new PublicRelease{Tag=PublicRelease.Current}),"current silent");
         Assert(!options.Offer(new PublicRelease{Tag="v0.1.0"}),"old silent");
@@ -122,7 +141,14 @@ namespace Ys8Gear {
         var tmp=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"Ys8Check-"+Guid.NewGuid().ToString("N"))).FullName;
         try{Test(tmp);Console.WriteLine("Maintenance checks: "+checks);return 0;}
         catch(Exception e){Console.Error.WriteLine(e.Message);return 1;}
-        finally{Directory.Delete(tmp,true);}
+        finally{
+            for(int i=0;Directory.Exists(tmp);i++){
+                try{Directory.Delete(tmp,true);break;}
+                catch(IOException){if(i>=8)throw;}
+                catch(UnauthorizedAccessException){if(i>=8)throw;}
+                System.Threading.Thread.Sleep(100+i*100);
+            }
+        }
     }
  }
 }

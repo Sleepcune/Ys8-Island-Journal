@@ -168,9 +168,10 @@ namespace Ys8Gear {
         var h=T("冒险总览",28);h.FontWeight=FontWeights.Bold;intro.Children.Add(h);intro.Children.Add(heroLine);
         var bar=Row("88,112,84,98",linkState,ActionKey(136,"继续游戏",true),ActionKey(101,"连接"),ActionKey(102,"断开还原"));
         bar.Margin=new Thickness(0,8,0,0);intro.Children.Add(bar);top.Children.Add(intro);
-        var cover=new Border{Height=130,Child=top,Margin=new Thickness(0,0,0,10)};
+        var cover=homeCover=new Border{Height=130,Child=top,Margin=new Thickness(0,0,0,10)};
         DockPanel.SetDock(cover,Dock.Top);stack.Children.Add(cover);
         var pins=PinStrip();DockPanel.SetDock(pins,Dock.Top);stack.Children.Add(pins);
+        DockPanel.SetDock(bulletin,Dock.Top);stack.Children.Add(bulletin);
         var tail=new DockPanel{Margin=new Thickness(2,11,1,1)};
         var copy=Do("存档副本",()=>SendAction(129));copy.Width=105;DockPanel.SetDock(copy,Dock.Right);tail.Children.Add(copy);
         var swatches=Palette();DockPanel.SetDock(swatches,Dock.Right);tail.Children.Add(swatches);
@@ -199,7 +200,10 @@ namespace Ys8Gear {
         grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(14)});
         grid.RowDefinitions.Add(new RowDefinition{Height=new GridLength(0.41,GridUnitType.Star),MinHeight=115});
         var low=Row("*,*",speed,xp);Grid.SetRow(low,2);grid.Children.Add(low);grid.Children.Add(Row("*,*",left,fight));
-        stack.Children.Add(grid);return stack;
+        stack.Children.Add(grid);
+        mainRow=grid.RowDefinitions[0];speedRow=grid.RowDefinitions[2];homeCards=new[]{left,fight,speed,xp};
+        homeScroll=new ScrollViewer{Content=stack,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        return homeScroll;
     }
     readonly TextBlock oneHitHint=Sub("");
     void HomeKeys(){

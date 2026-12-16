@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 
 namespace Ys8Gear {
  internal sealed partial class Workshop {
-    const string HubTitle="伊苏 VIII 修改器  ·  R49";
+    const string HubTitle="伊苏 VIII 修改器  ·  R50";
     const int Navigate=0x8000+431;
     static readonly string[] names={"实时背包","换装方案","战斗辅助","探索与村落","地点速传","地图传送","人物与技能","装备属性","难度与成就","海岛试炼","冒险总览","快捷键","方案与开关","存档时光机","冒险能力","更新与诊断"};
     static readonly string[] routes={"--workshop","--sets","--assist","--island","--places","--map","--character","--equipment","--journey","--trials","--home","--keys","--plans","--vault","--adventure","--support"};
@@ -88,6 +88,8 @@ namespace Ys8Gear {
             if(Math.Abs(zoom.ScaleX-factor)>.00001)zoom.ScaleX=zoom.ScaleY=factor;
             panel.Width=Math.Max(panel.MinWidth,Math.Floor((w-1)/factor));
             panel.Height=Math.Max(panel.MinHeight,Math.Floor((h-1)/factor));
+            double buttonHeight=panel.Height<730?26:28;
+            foreach(var b in navButtons)if(b!=null && b.Height!=buttonHeight)b.Height=buttonHeight;
         };
         outer.ScrollChanged+=(s,e)=>{if(e.OriginalSource==outer)fit();};
         outer.SizeChanged+=(s,e)=>fit();
@@ -151,7 +153,7 @@ namespace Ys8Gear {
     }
     void SelectPage(int n){
         try{
-            finder.Visibility=Visibility.Collapsed;
+            HideOffer();finder.Visibility=Visibility.Collapsed;
             if(n!=5 && tabIndex==5)releaseMesh=DateTime.UtcNow.AddSeconds(40);
             bool resume=n==8 && journey!=null && tabIndex!=8;
             if(capture>=0)ShowKeys();

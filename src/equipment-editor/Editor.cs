@@ -502,7 +502,7 @@ namespace Ys8Gear
             int route=Workshop.Route(args.Length==1?args[0]:"--home");
             const string title="伊苏 VIII 修改器";
             bool first;
-            using(var single=new Mutex(true,@"Local\Ys8WorkshopR49",out first))
+            using(var single=new Mutex(true,@"Local\Ys8WorkshopR50",out first))
             {
                 if(!first){if(!quick)Workshop.Forward(route);return;}
                 try

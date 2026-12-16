@@ -172,7 +172,12 @@ namespace Ys8Gear {
     bool updating,upgradeSeen;
     Button installRelease;
     CheckBox recycleRelease;
-    void ProgressUpdate(string line){Dispatcher.BeginInvoke(new Action(()=>versionLine.Text=line));}
+    void ProgressUpdate(string line){Dispatcher.BeginInvoke(new Action(()=>{
+        if(!updating)return;
+        versionLine.Text=line;
+        var match=Regex.Match(line,@"([0-9]{1,3})%$");
+        if(match.Success){transferProgress.IsIndeterminate=false;transferProgress.Value=int.Parse(match.Groups[1].Value);}
+    }));}
     void OneClick(){RunUpdate(offered);}
     async void RunUpdate(PublicRelease selected){
         if(updating || !checkRelease.IsEnabled)return;
@@ -181,12 +186,13 @@ namespace Ys8Gear {
         ManualQuery();
         updating=true;
         IsEnabled=false;
+        transferProgress.IsIndeterminate=true;transferProgress.Visibility=Visibility.Visible;
         releaseNotes.Text="更新时请保持游戏和存档副本工具关闭。";
         versionLine.Text="正在查询 GitHub…";
         int installed=0;
         try{
             var r=selected??await Task.Run(()=>PublicRelease.Fetch(preview));
-            foundRelease=r;
+            RecordCheck(r);
             if(r==null || PublicRelease.Compare(r.Tag,PublicRelease.Current)<=0){
                 versionLine.Text=r==null?"近期发布中未发现正式版":"已是最新版本";
                 releaseNotes.Text="无需更新。";return;
@@ -202,6 +208,7 @@ namespace Ys8Gear {
         catch(Exception){versionLine.Text=installed>0?"新版未完成交接，请检查 R"+installed+" 文件夹。":"更新未完成，请检查目录权限与磁盘空间。";}
         finally{
             if(updating){
+                transferProgress.Visibility=Visibility.Collapsed;transferProgress.IsIndeterminate=false;
                 updating=false;IsEnabled=true;
                 if(releaseNotes.Text.StartsWith("更新时"))releaseNotes.Text="当前版本已保留。";
             }
@@ -221,7 +228,7 @@ namespace Ys8Gear {
                 EventHandler done=(s,e)=>accept.Set();
                 Closed+=done;
                 try{Close();}finally{Closed-=done;}
-                if(IsVisible)versionLine.Text="已取消关闭，旧版将保留。";
+                if(IsVisible){transferProgress.Visibility=Visibility.Collapsed;versionLine.Text="已取消关闭，旧版将保留。";}
             }
         }
     }
