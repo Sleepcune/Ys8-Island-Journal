@@ -42,7 +42,7 @@ bool refill_popup=false;
 bool auto_reel=false;
 constexpr UINT_PTR ReelTimer=2;
 constexpr ULONGLONG status_interval=1000;
-constexpr wchar_t Title[]=L"伊苏 VIII 修改器 · R48";
+constexpr wchar_t Title[]=L"伊苏 VIII 修改器 · R49";
 constexpr int SpeedTitle=2014,DealtLabel=2012;
 constexpr int ContinueGame=136,EquipmentEditor=137,CharacterEditor=138,KeySettings=139,Workshop=140,OneHit=141,JourneyHub=142,MapHub=143,TrialHub=144,CombatHub=145;
 float before_one_hit=1.f;
@@ -728,7 +728,7 @@ extern "C" __declspec(dllexport) int YsRun(HWND owner){
     auto instance=GetModuleHandleW(nullptr);
     install_keys(read_keys());
     WNDCLASSW wc{};
-    wc.hInstance=instance;wc.lpfnWndProc=procedure;wc.lpszClassName=L"Ys8ControllerR48";
+    wc.hInstance=instance;wc.lpfnWndProc=procedure;wc.lpszClassName=L"Ys8ControllerR49";
     wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
     if(!RegisterClassW(&wc))return 2;
     HWND h=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,wc.lpszClassName,L"",WS_POPUP,

@@ -58,7 +58,23 @@ namespace Ys8Gear {
         Assert(!Upgrade.Standard(old,47),"wrong version blocked");
     }
     static void Test(string tmp){
-        CheckUpgrade(tmp);
+        CheckUpgrade(Path.Combine(tmp,"install"));
+        var options=ReleaseOptions.Read(tmp);
+        Assert(options.Encode()=="111","automatic by default");
+        var newer=new PublicRelease{Tag="v2.0.0-rc.7",Preview=true};
+        Assert(options.Offer(newer),"preview notification");
+        Assert(!options.Offer(null),"empty feed silent");
+        Assert(!options.Offer(new PublicRelease{Tag=PublicRelease.Current}),"current silent");
+        Assert(!options.Offer(new PublicRelease{Tag="v0.1.0"}),"old silent");
+        string prefs=Path.Combine(tmp,ReleaseOptions.FileName);
+        File.WriteAllText(prefs,"100");
+        options=ReleaseOptions.Read(tmp);
+        Assert(!options.Offer(newer) && !options.Recycle,"stable filter and keep old");
+        Assert(options.Offer(new PublicRelease{Tag="v2.0.0"}),"stable notice");
+        File.WriteAllText(prefs,"011");
+        Assert(!ReleaseOptions.Read(tmp).Offer(newer),"disabled");
+        File.WriteAllText(prefs,"invalid");
+        Assert(ReleaseOptions.Read(tmp).Encode()=="000","bad preferences conservative");
         Assert(PublicRelease.Compare("v1.10.0","v1.9.9")>0,"numeric version");
         Assert(PublicRelease.Compare("v1.0.0","v1.0.0-rc.12")>0,"stable release");
         Assert(PublicRelease.Compare("v1.0.0-rc.10","v1.0.0-rc.9")>0,"numeric rc");

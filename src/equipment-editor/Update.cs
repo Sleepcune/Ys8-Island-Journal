@@ -173,17 +173,19 @@ namespace Ys8Gear {
     Button installRelease;
     CheckBox recycleRelease;
     void ProgressUpdate(string line){Dispatcher.BeginInvoke(new Action(()=>versionLine.Text=line));}
-    async void OneClick(){
+    void OneClick(){RunUpdate(offered);}
+    async void RunUpdate(PublicRelease selected){
         if(updating || !checkRelease.IsEnabled)return;
         if(PendingChanges().Count>0){versionLine.Text="请先处理未保存的更改或结束试炼。";return;}
         bool preview=allowPreview.IsChecked==true,remove=recycleRelease.IsChecked==true;
+        ManualQuery();
         updating=true;
         IsEnabled=false;
         releaseNotes.Text="更新时请保持游戏和存档副本工具关闭。";
         versionLine.Text="正在查询 GitHub…";
         int installed=0;
         try{
-            var r=await Task.Run(()=>PublicRelease.Fetch(preview));
+            var r=selected??await Task.Run(()=>PublicRelease.Fetch(preview));
             foundRelease=r;
             if(r==null || PublicRelease.Compare(r.Tag,PublicRelease.Current)<=0){
                 versionLine.Text=r==null?"近期发布中未发现正式版":"已是最新版本";

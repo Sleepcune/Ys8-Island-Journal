@@ -12,8 +12,8 @@ using System.Web.Script.Serialization;
 namespace Ys8Gear {
  internal sealed class PublicRelease {
     internal const string Project="https://github.com/Sleepcune/Ys8-Island-Journal";
-    internal const string Current="v1.0.0-rc.3";
-    internal const int Revision=48;
+    internal const string Current="v1.0.0-rc.4";
+    internal const int Revision=49;
     internal string Tag,Summary;
     internal bool Preview;
     internal string Page{get{return Project+"/releases/tag/"+Tag;}}
@@ -70,8 +70,8 @@ namespace Ys8Gear {
         }
         return best;
     }
-    internal static PublicRelease Fetch(bool preview){
-        try{return Select(Download("https://api.github.com/repos/Sleepcune/Ys8-Island-Journal/releases?per_page=100","application/vnd.github+json"),preview);}
+    internal static PublicRelease Fetch(bool preview,bool background=false){
+        try{return Select(Download("https://api.github.com/repos/Sleepcune/Ys8-Island-Journal/releases?per_page="+(background?"10":"100"),"application/vnd.github+json"),preview);}
         catch(WebException ex){
             using(var response=ex.Response as HttpWebResponse){
                 if(response!=null && (int)response.StatusCode!=403 && (int)response.StatusCode!=429 && (int)response.StatusCode<500)throw;
@@ -84,7 +84,7 @@ namespace Ys8Gear {
     static string Download(string url,string accept){
         if((int)ServicePointManager.SecurityProtocol!=0)ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
         var request=(HttpWebRequest)WebRequest.Create(url);
-        request.UserAgent="Ys8-Island-Journal/48";
+        request.UserAgent="Ys8-Island-Journal/49";
         request.Accept=accept;
         request.AllowAutoRedirect=false;
         request.Timeout=9000;request.ReadWriteTimeout=9000;

@@ -112,7 +112,7 @@ namespace Ys8Gear {
         string label=(exe==LiveGear.GameHash?"程序匹配":"程序不符")+"  ·  "+
             (original!="缺失" && !hasBase?"备份不符":clean?"物品表匹配":items.Length==64 && hasBase?"物品表有改动":"物品表不符")+
             (core?"":"  ·  缺少控制库");
-        details="伊苏 VIII  R48 / Windows x64\n"+label+"\nys8.exe  "+exe+"\nitem.csv  "+items+"\nitem.original.csv  "+original;
+        details="伊苏 VIII  R49 / Windows x64\n"+label+"\nys8.exe  "+exe+"\nitem.csv  "+items+"\nitem.original.csv  "+original;
         return label;
     }
     void RunCheck(bool copy){
