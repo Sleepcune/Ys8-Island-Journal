@@ -47,7 +47,7 @@ namespace Ys8Gear {
             File.WriteAllLines(tmp,draftKeys.Select(x=>x.ToString()),System.Text.Encoding.ASCII);
             if(File.Exists(file))File.Replace(tmp,file,null);else File.Move(tmp,file);
         }finally{if(File.Exists(tmp))File.Delete(tmp);}
-        BindingKeys.Reload();UpdateBindings();ShowKeys();if(planIndex>=0)FillPlan(planIndex,ReadPlan());SendAction(139);Say("快捷键已保存。");
+        BindingKeys.Reload(true);UpdateBindings();ShowKeys();if(planIndex>=0)FillPlan(planIndex,ReadPlan());SendAction(139);Say("快捷键已保存。");
     }
     FrameworkElement KeyPage(){
         draftKeys=Enumerable.Range(0,25).Select(BindingKeys.Code).ToArray();

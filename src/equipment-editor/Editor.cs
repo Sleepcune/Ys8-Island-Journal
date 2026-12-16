@@ -502,7 +502,7 @@ namespace Ys8Gear
             int route=Workshop.Route(args.Length==1?args[0]:"--home");
             const string title="伊苏 VIII 修改器";
             bool first;
-            using(var single=new Mutex(true,@"Local\Ys8WorkshopR46",out first))
+            using(var single=new Mutex(true,@"Local\Ys8WorkshopR47",out first))
             {
                 if(!first){if(!quick)Workshop.Forward(route);return;}
                 try
@@ -513,6 +513,7 @@ namespace Ys8Gear
                     if(Environment.GetEnvironmentVariable("YS8_WORKSHOP_GPU")!="1")
                         System.Windows.Media.RenderOptions.ProcessRenderMode=System.Windows.Interop.RenderMode.SoftwareOnly;
                     var app=new Application();
+                    KeyTransfer.Start();
                     var source=new Catalog(root);
                     if(quick){
                         var w=new Workshop(source){ShowActivated=false,ShowInTaskbar=false,WindowState=WindowState.Minimized};
