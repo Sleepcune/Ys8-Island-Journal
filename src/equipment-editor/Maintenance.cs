@@ -12,8 +12,8 @@ using System.Web.Script.Serialization;
 namespace Ys8Gear {
  internal sealed class PublicRelease {
     internal const string Project="https://github.com/Sleepcune/Ys8-Island-Journal";
-    internal const string Current="v1.0.0-rc.2";
-    internal const int Revision=47;
+    internal const string Current="v1.0.0-rc.3";
+    internal const int Revision=48;
     internal string Tag,Summary;
     internal bool Preview;
     internal string Page{get{return Project+"/releases/tag/"+Tag;}}
@@ -82,9 +82,9 @@ namespace Ys8Gear {
         return release;
     }
     static string Download(string url,string accept){
-        var request=(HttpWebRequest)WebRequest.Create(url);
         if((int)ServicePointManager.SecurityProtocol!=0)ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
-        request.UserAgent="Ys8-Island-Journal/47";
+        var request=(HttpWebRequest)WebRequest.Create(url);
+        request.UserAgent="Ys8-Island-Journal/48";
         request.Accept=accept;
         request.AllowAutoRedirect=false;
         request.Timeout=9000;request.ReadWriteTimeout=9000;
@@ -109,7 +109,7 @@ namespace Ys8Gear {
     internal KeyTransfer(string folder){Folder=Path.GetFullPath(folder).TrimEnd('\\');}
     string Keys{get{return Path.Combine(Folder,"hotkeys.txt");}}
     string Old{get{return Path.Combine(Folder,"hotkeys.previous.txt");}}
-    string Marker{get{return Path.Combine(Folder,"migration-r47.txt");}}
+    string Marker{get{return Path.Combine(Folder,"migration-r"+PublicRelease.Revision+".txt");}}
     internal bool CanRestore{get{return TryRead(Old)!=null;}}
     static bool Linked(string path){return (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0;}
     internal static int[] TryRead(string file){

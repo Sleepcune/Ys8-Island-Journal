@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Xml;
 namespace Ys8Gear {
@@ -11,7 +12,53 @@ namespace Ys8Gear {
         Console.WriteLine("PASS "+name);checks++;
     }
     static string Keys(int[] a){return string.Join("\n",a);}
+    static byte[] Package(int revision,string extra){
+        using(var ms=new MemoryStream()){
+            using(var z=new ZipArchive(ms,ZipArchiveMode.Create,true)){
+                foreach(string name in Upgrade.Files){
+                    if(name=="LICENSE" && extra=="missing")continue;
+                    string actual=name=="LICENSE" && extra=="escape"?"../bad":name;
+                    using(var writer=new StreamWriter(z.CreateEntry(Upgrade.Prefix+revision+"/"+actual).Open()))
+                        writer.Write(name=="hotkeys.txt"?Keys(BindingKeys.Factory()):"stub");
+                }
+            }
+            return ms.ToArray();
+        }
+    }
+    static void Reject(Action action,string label){
+        try{action();}catch(InvalidDataException){Assert(true,label);return;}
+        throw new Exception("accepted "+label);
+    }
+    static void CheckUpgrade(string tmp){
+        string file,sha;
+        string manifest=new string('a',64)+"  Ys8-Island-Journal-R49.zip\n";
+        Assert(Upgrade.Manifest(manifest+new string('b',64)+"  Ys8-Island-Journal-R49-source.zip\n",48,out file,out sha)==49 && file.EndsWith("R49.zip"),"binary selection");
+        Reject(()=>Upgrade.Manifest(manifest,49,out file,out sha),"no downgrade");
+        Reject(()=>Upgrade.Manifest(manifest+manifest,48,out file,out sha),"ambiguous manifest");
+        Reject(()=>Upgrade.Manifest(manifest.Replace("R49","../R49"),48,out file,out sha),"manifest traversal");
+        Assert(!Upgrade.Trusted(new Uri("https://github.com.invalid/file")) && !Upgrade.Trusted(new Uri("http://github.com/")),"redirect bound");
+        Assert(Upgrade.Trusted(new Uri("https://release-assets.githubusercontent.com/a")),"release host");
+        string old=Directory.CreateDirectory(Path.Combine(tmp,Upgrade.Prefix+48)).FullName;
+        var dir=Upgrade.Sibling(old,49);
+        var keys=BindingKeys.Factory();keys[1]=65;
+        foreach(string item in Upgrade.Files)File.WriteAllText(Path.Combine(old,item),item=="hotkeys.txt"?Keys(keys):"fixture");
+        var zip=Package(49,null);
+        Reject(()=>Upgrade.Prepare(old,48,49,zip,new string('0',64)),"checksum mismatch");
+        foreach(string kind in new[]{"escape","missing"}){
+            var bad=Package(49,kind);
+            Reject(()=>Upgrade.Prepare(old,48,49,bad,Upgrade.Digest(bad)),kind);
+        }
+        Assert(!Directory.Exists(dir) && !File.Exists(Path.Combine(tmp,"bad")),"no partial install");
+        Upgrade.Prepare(old,48,49,zip,Upgrade.Digest(zip));
+        Assert(Upgrade.ReadKeys(dir).SequenceEqual(keys) && Upgrade.ReadKeys(old).SequenceEqual(keys),"custom mapping retained");
+        Assert(Upgrade.Standard(old,48) && Upgrade.Standard(dir,49),"standard version folders");
+        Reject(()=>Upgrade.Prepare(old,48,49,zip,Upgrade.Digest(zip)),"never overwrite");
+        File.WriteAllText(Path.Combine(old,"personal.txt"),"keep");
+        Assert(!Upgrade.Standard(old,48),"personal files block cleanup");
+        Assert(!Upgrade.Standard(old,47),"wrong version blocked");
+    }
     static void Test(string tmp){
+        CheckUpgrade(tmp);
         Assert(PublicRelease.Compare("v1.10.0","v1.9.9")>0,"numeric version");
         Assert(PublicRelease.Compare("v1.0.0","v1.0.0-rc.12")>0,"stable release");
         Assert(PublicRelease.Compare("v1.0.0-rc.10","v1.0.0-rc.9")>0,"numeric rc");

@@ -23,7 +23,7 @@ namespace Ys8Gear {
     }
     async void CheckRelease(){
         if(!checkRelease.IsEnabled)return;
-        checkRelease.IsEnabled=allowPreview.IsEnabled=false;
+        checkRelease.IsEnabled=allowPreview.IsEnabled=installRelease.IsEnabled=false;
         releasePage.Content="发布页";versionLine.Text="正在查询 GitHub…";
         foundRelease=null;releaseNotes.Text="";
         bool test=allowPreview.IsChecked==true;
@@ -34,14 +34,14 @@ namespace Ys8Gear {
             int cmp=PublicRelease.Compare(r.Tag,PublicRelease.Current);
             versionLine.Text=cmp>0?"有新版本  ·  "+r.Tag:cmp==0?"已是最新版本":"本版高于 "+r.Tag;
             releaseNotes.Text=r.Summary;
-            releasePage.Content=cmp>0?"查看新版":"发布页";
+            releasePage.Content="发布页";
         }catch(WebException ex){
             using(var response=ex.Response as HttpWebResponse){
                 versionLine.Text=response!=null && ((int)response.StatusCode==403 || (int)response.StatusCode==429)?"请求受限，请稍后再试":"暂时无法连接 GitHub";
             }
             releaseNotes.Text="可以直接打开发布页查看。";
         }catch(Exception){versionLine.Text="无法读取发布列表，请查看发布页。";}
-        finally{checkRelease.IsEnabled=allowPreview.IsEnabled=true;}
+        finally{checkRelease.IsEnabled=allowPreview.IsEnabled=installRelease.IsEnabled=true;}
     }
     void RefreshTransfer(){
         var options=transfer.Available();
@@ -99,7 +99,7 @@ namespace Ys8Gear {
         finally{generate.IsEnabled=true;}
     }
     void StoreReport(){
-        var dialog=new Microsoft.Win32.SaveFileDialog{Title="保存诊断报告",DefaultExt=".txt",Filter="文本文件|*.txt",FileName="Ys8-R47-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt"};
+        var dialog=new Microsoft.Win32.SaveFileDialog{Title="保存诊断报告",DefaultExt=".txt",Filter="文本文件|*.txt",FileName="Ys8-R48-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt"};
         if(dialog.ShowDialog(this)!=true)return;
         if(!string.Equals(Path.GetExtension(dialog.FileName),".txt",StringComparison.OrdinalIgnoreCase) || File.Exists(dialog.FileName))
             throw new IOException("请指定一个新的 .txt 文件。");
@@ -108,7 +108,7 @@ namespace Ys8Gear {
         Say("诊断报告已保存。");
     }
     FrameworkElement MaintenancePage(){
-        var label=Stack(T("海岛手记",22),Sub("R47   ·   "+PublicRelease.Current));
+        var label=Stack(T("海岛手记",22),Sub("R48   ·   "+PublicRelease.Current));
         label.VerticalAlignment=VerticalAlignment.Center;label.Margin=new Thickness(20,10,0,0);
         var head=new Border{CornerRadius=new CornerRadius(16),Height=92,Child=label,
             Background=new ImageBrush(Scene.Art(theme)){Stretch=Stretch.Fill}};
@@ -116,9 +116,10 @@ namespace Ys8Gear {
         releaseNotes=Sub("");releaseNotes.MaxHeight=52;releaseNotes.TextTrimming=TextTrimming.CharacterEllipsis;
         allowPreview=Check("包括测试版");allowPreview.IsChecked=true;
         allowPreview.Click+=(s,e)=>{foundRelease=null;releaseNotes.Text="";releasePage.Content="发布页";versionLine.Text="已切换范围，请重新检查。";};
+        recycleRelease=Check("新版启动成功后，将当前版本移入回收站");recycleRelease.IsChecked=true;
         var update=PanelCard(BlockTitle("\uE895","版本更新",allowPreview),versionLine,
-            Row("*,*",checkRelease=Do("检查更新",CheckRelease,true),releasePage=Do("发布页",()=>OpenProject(foundRelease==null?"/releases":"/releases/tag/"+foundRelease.Tag))),
-            releaseNotes);
+            Row("*,*,86",installRelease=Do("一键更新",OneClick,true),checkRelease=Do("检查更新",CheckRelease),releasePage=Do("发布页",()=>OpenProject(foundRelease==null?"/releases":"/releases/tag/"+foundRelease.Tag))),
+            recycleRelease,Sub("自动下载、迁移键位并重启修改器。请先退出游戏。"),releaseNotes);
         transferInfo=Sub("",14);sourceVersions=Pick();
         var settings=PanelCard(BlockTitle("\uE8B5","配置迁移",B("快捷键",()=>SelectPage(11))),transferInfo,
             Row("*,112,100",sourceVersions,importKeys=Do("导入键位",()=>MigrateNow(false),true),undoKeys=Do("撤销导入",()=>MigrateNow(true))),
@@ -130,7 +131,7 @@ namespace Ys8Gear {
             Sub("只在本机检查程序、物品表和运行状态。报告不包含账号、个人路径、按键内容、存档或对话。"),reportStatus,reportPreview,
             Row("*,*",copyReport=Do("复制报告",()=>{Clipboard.SetText(reportPreview.Text);Say("已复制，未上传。");}),saveReport=Do("另存为…",StoreReport)),
             Row("*,*",Do("反馈问题",()=>OpenProject("/issues/new")),Do("项目主页",()=>OpenProject(""))),
-            Sub("GPL-3.0-only   ·   手动检查更新时连接 GitHub。"));
+            Sub("GPL-3.0-only   ·   检查或下载更新时连接 GitHub。"));
         copyReport.IsEnabled=saveReport.IsEnabled=false;
         return Row("*,*",new ScrollViewer{Content=Stack(head,update,settings),VerticalScrollBarVisibility=ScrollBarVisibility.Auto},WrapCard(diag));
     }

@@ -114,7 +114,7 @@ namespace Ys8Gear
             motion.Interval=TimeSpan.FromMilliseconds(30);
             motion.Tick+=(o,e)=>Move();
             Closing+=(o,e)=>{
-                if(!ConfirmExit()){e.Cancel=true;return;}
+                if(updating || !ConfirmExit()){e.Cancel=true;return;}
                 if(live!=null && live.Alive && live.DropOn){
                     try{live.StopDrops();}
                     catch(Exception error){

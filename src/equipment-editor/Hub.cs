@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 
 namespace Ys8Gear {
  internal sealed partial class Workshop {
-    const string HubTitle="伊苏 VIII 修改器  ·  R47";
+    const string HubTitle="伊苏 VIII 修改器  ·  R48";
     const int Navigate=0x8000+431;
     static readonly string[] names={"实时背包","换装方案","战斗辅助","探索与村落","地点速传","地图传送","人物与技能","装备属性","难度与成就","海岛试炼","冒险总览","快捷键","方案与开关","存档时光机","冒险能力","更新与诊断"};
     static readonly string[] routes={"--workshop","--sets","--assist","--island","--places","--map","--character","--equipment","--journey","--trials","--home","--keys","--plans","--vault","--adventure","--support"};
@@ -43,7 +43,7 @@ namespace Ys8Gear {
         if(msg==Navigate && w.ToInt64()>=0 && w.ToInt64()<names.Length){
             int target=(int)w.ToInt64();handled=true;
             Dispatcher.BeginInvoke(new Action(()=>{
-                if(!IsLoaded || !IsEnabled)return;
+                if(!IsLoaded || !IsEnabled || updating)return;
                 transient=false;ShowInTaskbar=true;
                 if(quick!=null)quick.Close();
                 if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
@@ -177,7 +177,7 @@ namespace Ys8Gear {
             else if(n==1)ShowLook();
         }catch(Exception ex){Say(ex.Message,true);}
     }
-    bool ConfirmExit(){
+    List<string> PendingChanges(){
         var pending=new List<string>();
         if(PlanDirty)pending.Add("方案更改");
         if(PendingKeys)pending.Add("快捷键");
@@ -185,6 +185,10 @@ namespace Ys8Gear {
         if(heroPage!=null && heroPage.Pending)pending.Add(names[6]);
         if(journey!=null && journey.Pending)pending.Add(names[8]);
         if(trials!=null && trials.Run.Active)pending.Add("进行中的试炼");
+        return pending;
+    }
+    bool ConfirmExit(){
+        var pending=PendingChanges();
         return pending.Count==0 || MessageBox.Show(this,"关闭会放弃以下内容，仍要退出吗？\n"+string.Join("、",pending),"伊苏 VIII 修改器",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
     }
     void FinishHub(){
