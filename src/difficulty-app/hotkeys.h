@@ -1,10 +1,10 @@
 ﻿#pragma once
 
-constexpr int KeyCount=25;
+constexpr int KeyCount=26;
 using Keys=std::array<unsigned,KeyCount>;
 constexpr Keys defaults{VK_CONTROL,VK_F6,VK_F7,0,0,0,0,0,VK_F2,VK_F3,VK_F5,VK_F8,VK_F9,VK_F10,VK_F11,VK_SPACE,0,0,VK_F4};
 constexpr int actions[]{0,RefillHp,RefillSp,RefillExtra,ClearAilments,LockHp,LockSp,AutoReel};
-constexpr const wchar_t* labels[]{L"加速 / 原速",L"回血",L"回 SP",L"补满 EX",L"解除异常",L"锁血",L"锁 SP",L"轻松收线",L"快捷面板",L"对话回看",L"试炼记胜 / Shift 记败",L"连续闪避",L"记录位置",L"返回标记",L"地图选点 / 跨图",L"空中再跳",L"切换自动闪避",L"切换自动格挡",L"一击秒杀",L"下一宝箱",L"停用辅助",L"方案一",L"方案二",L"方案三",L"方案四"};
+constexpr const wchar_t* labels[]{L"加速 / 原速",L"回血",L"回 SP",L"补满 EX",L"解除异常",L"锁血",L"锁 SP",L"轻松收线",L"快捷面板",L"对话回看",L"试炼记胜 / Shift 记败",L"连续闪避",L"记录位置",L"返回标记",L"地图选点 / 跨图",L"空中再跳",L"切换自动闪避",L"切换自动格挡",L"一击秒杀",L"下一宝箱",L"停用辅助",L"方案一",L"方案二",L"方案三",L"方案四",L"返回上一步"};
 Keys bindings=defaults;
 std::wstring key_name(unsigned k){
     if(k==VK_CONTROL)return L"Ctrl";
@@ -40,7 +40,10 @@ Keys read_keys(){
     }
     if(!(in>>keys[18])||!key_error(keys,18,keys[18]).empty())return defaults;
     if((in>>std::ws).eof())return keys;
-    for(int i=19;i<KeyCount;i++)if(!(in>>keys[i])||!key_error(keys,i,keys[i]).empty())return defaults;
+    for(int i=19;i<KeyCount;i++){
+        if(i==25&&(in>>std::ws).eof())return keys;
+        if(!(in>>keys[i])||!key_error(keys,i,keys[i]).empty())return defaults;
+    }
     return (in>>std::ws).eof()?keys:defaults;
 }
 [[maybe_unused]] bool write_keys(const Keys& keys){
@@ -77,4 +80,3 @@ void install_keys(Keys keys){
     refill_keys=ys8ui::RefillHotkeys(keys[1],keys[2]);
     if(refill_worker.active())refill_worker.start(window,connected_pid,hp_session,keys[1],keys[2]);
 }
-

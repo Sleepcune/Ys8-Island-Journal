@@ -84,6 +84,7 @@ namespace Ys8Gear {
         // Request the normal map menu through the game's own one-shot command.
         // Do not send M, since it is rebindable and might toggle an already-open map.
         internal void RequestGameMap(VillageRoute trip){
+            RequireWrite();
             long m=trip.Owner;
             RequireAdventure(m);
             if(Pointer(m+GameDialog)!=0)throw new IOException("游戏正在等待其他确认。");
@@ -91,7 +92,7 @@ namespace Ys8Gear {
             if(Read(m+0x1815fc,28).Any(v=>v!=0))throw new IOException("游戏正在处理其他菜单操作。");
             IntPtr written;
             trip.Requested=true;
-            if(!WriteProcessMemory(handle,new IntPtr(m+OpenMapRequest),BitConverter.GetBytes(1),new IntPtr(4),out written) || written.ToInt64()!=4)
+            if(!StoreMemory(new IntPtr(m+OpenMapRequest),BitConverter.GetBytes(1),new IntPtr(4),out written) || written.ToInt64()!=4)
                 throw new IOException("无法打开游戏地图。");
         }
         internal void CancelGameMap(VillageRoute trip){

@@ -12,9 +12,10 @@ using System.Windows.Media;
 namespace Ys8Gear {
     public sealed partial class LiveGear {
         internal Spot Jump(Spot to){
+            RequireWrite();
             long owner=TravelRoot();
             var at=PlayerSpot();
-            if(at==null || to==null || to.Map!=at.Map || !to.Valid)
+            if(at==null || to==null || FieldLanding.Raw(to) || to.Map!=at.Map || !to.Valid)
                 throw new IOException("仅能传送到当前地图内的点位。");
             if(at.Distance(to)<0.12 && Math.Abs(to.Z-at.Z)<.15)throw new IOException("已经在目标位置。");
             long entity=leader;
@@ -23,7 +24,7 @@ namespace Ys8Gear {
             if(now==null || now.Map!=at.Map || now.Distance(at)>1 || Math.Abs(now.Z-at.Z)>1 || TravelRoot()!=owner || entity!=leader)
                 throw new IOException("场景正在切换，请稍后再试。");
             IntPtr count;
-            if(!WriteProcessMemory(handle,new IntPtr(entity+0x400),next,new IntPtr(12),out count) || count.ToInt64()!=12)
+            if(!StoreMemory(new IntPtr(entity+0x400),next,new IntPtr(12),out count) || count.ToInt64()!=12)
                 throw new IOException("传送未完成。");
             return at;
         }
@@ -141,10 +142,11 @@ namespace Ys8Gear {
                 button.Click+=(o,e)=>{var box=button.Tag as Spot;if(box!=null){ChooseBox(box);if(terrain.Goal!=null)terrain.Reveal(box);}};
                 nearList.Children.Add(button);nearButtons[i]=button;
             }
-            chainMode.Checked+=(o,e)=>BeginChain();chainMode.Unchecked+=(o,e)=>{waitingBox=0;huntingMap=null;};
-            chainMode.ToolTip="开启后，先手动开箱，才能继续传送到下一箱。";
+            chainMode.Checked+=(o,e)=>BeginChain();chainMode.Unchecked+=(o,e)=>{waitingBox=0;passedBoxes.Clear();huntSession++;routedChest=null;DisplayRadar();};
+            chainMode.ToolTip="本图优先，再去已到访的同区或其他场景。每次开箱后按下一箱，也可跳过。";
             nextBox=Do("下一箱",()=>HuntNext(false));
-            var boxTools=Row("*,90",chainMode,nextBox);
+            skipBox=Do("跳过",SkipTreasure);
+            var boxTools=Row("*,66,86",chainMode,skipBox,nextBox);
             var boxHeader=Row("*,62",radar,Do("刷新",UpdateBoxes));
             var landing=Row("*,142",landingTitle,layers);
             var backRow=Row("*,*",goPoint,goBack);
@@ -175,15 +177,25 @@ namespace Ys8Gear {
                     }
                     unreadMarks.Add(row);
                 }
-                selectedMark=bookmarks.LastOrDefault();
+                selectedMark=bookmarks.LastOrDefault();LoadNotes();
             }catch(IOException){lastRows=null;}catch(UnauthorizedAccessException){lastRows=null;}
         }
-        void SaveMarks(List<Spot> next,Spot preferred){
+        void RequireMarkFile(){
             if(lastRows==null || !lastRows.SequenceEqual(File.Exists(MarkFile)?File.ReadAllLines(MarkFile):new string[0]))
                 throw new IOException("标记文件不可读或已在别处更改。请重开修改器后再操作。");
+            }
+        void SaveMarks(List<Spot> next,Spot preferred,Spot changed=null){
+            RequireMarkFile();
             var lines=next.Select(p=>string.Format(CultureInfo.InvariantCulture,"{0}\t{1}\t{2:R}\t{3:R}\t{4:R}",p.Map,p.Title,p.X,p.Y,p.Z))
                 .Concat(unreadMarks).ToArray();
-            StoreText("locations.txt",lines);
+            var notes=changed==null?null:MovedNotes(changed,preferred);
+            if(notes!=null)StoreText(NotesFile,notes);
+            try{StoreText("locations.txt",lines);}
+            catch{
+                if(notes!=null && notes.SequenceEqual(ReadNotes()))StoreText(NotesFile,noteRows);
+                throw;
+            }
+            if(notes!=null)noteRows=notes;
             lastRows=lines;
             bookmarks.Clear();bookmarks.AddRange(next);
             selectedMark=preferred??bookmarks.LastOrDefault();RefreshMarks();
@@ -238,16 +250,16 @@ namespace Ys8Gear {
         }
         void RenamePlace(){
             var p=selectedMark;if(p==null)return;
-            var mark=Bookmark(p,LabelFor(p,p));
+            var mark=Bookmark(p,LabelFor(p,p));mark.CopyNote(p);
             var next=bookmarks.ToList();next[next.IndexOf(p)]=mark;
-            SaveMarks(next,mark);tagName.Clear();
+            SaveMarks(next,mark,p);tagName.Clear();
             if(terrain.Goal==p)SelectTravel(mark);
             Say("已改名为 "+mark.Title);
         }
         void DeletePlace(){
             var p=selectedMark;
             if(p!=null && Confirm("删除标记「"+p.Title+"」？")){
-                SaveMarks(bookmarks.Where(m=>m!=p).ToList(),null);
+                SaveMarks(bookmarks.Where(m=>m!=p).ToList(),null,p);
                 if(terrain.Goal==p)ClearGoal();
             }
         }
@@ -272,7 +284,11 @@ namespace Ys8Gear {
             history.Clear();ShowHistory();if(desk!=null)desk.RefreshTrip();
         }
         void RememberTrip(Spot from,bool back){
-            if(back){if(history.Count>0)history.RemoveAt(history.Count-1);}
+            if(back){
+                if(history.Count>0)history.RemoveAt(history.Count-1);
+                // An explicit return abandons the box, but not the current hunt.
+                waitingBox=0;RefreshSkip();
+            }
             else if(from!=null){
                 history.Add(from);
                 if(history.Count>8)history.RemoveAt(0);
@@ -291,7 +307,7 @@ namespace Ys8Gear {
             var p=Ready?live.PlayerSpot():null;
             if(p==null){
                 if(region.Length==0)return;
-                chainMode.IsChecked=false;region="";terrain.Player=null;terrain.UnloadGround();
+                region="";terrain.Player=null;terrain.UnloadGround();
                 terrain.OfferSheets(catalog.Root,null);
                 mapHead.Text="地图传送";mapHead.ToolTip=null;readout.Text="";
                 emptyMap.Visibility=Visibility.Visible;mapTools.Visibility=Visibility.Collapsed;
@@ -306,7 +322,7 @@ namespace Ys8Gear {
                 emptyMap.Visibility=Visibility.Collapsed;mapTools.Visibility=Visibility.Visible;
                 if(entered)ClearGoal();
                 terrain.UnloadGround();RefreshMarks();ShowHistory();
-                try{terrain.Faces=Terrain.Load(catalog.Root,region);}
+                try{terrain.Faces=surfaces.Get(region);}
                 catch(IOException e){Say("地形不可用。"+e.Message,true);}
                 terrain.Fit();terrain.OfferSheets(catalog.Root,area);
                 nextBoxes=nextStory=DateTime.MinValue;
@@ -356,7 +372,8 @@ namespace Ys8Gear {
         void SelectTravel(Spot p){layers.ItemsSource=new[]{p};layers.SelectedIndex=0;}
         bool TravelTo(Spot p){return TravelChecked(p,false);}
         bool TravelChecked(Spot p,bool sameOnly,bool back=false){
-            if(p==null)throw new IOException("尚未选择位置。");
+            if(ObserveOnly || FileOnly)throw new IOException("浏览模式不允许传送。");
+            if(p==null || FieldLanding.Raw(p))throw new IOException("请先选择可用地面。");
             if(pending!=null)throw new IOException("请先取消已有跨图目标。");
             var at=Here();
             if(sameOnly && at.Map!=p.Map)throw new IOException("场景变化，已取消本次传送。");

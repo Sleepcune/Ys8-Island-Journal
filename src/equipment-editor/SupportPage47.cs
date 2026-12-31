@@ -57,7 +57,7 @@ namespace Ys8Gear {
         transfer.Import(source,undo,false);
         KeyTransfer.StartupWarning="";
         BindingKeys.Reload(true);UpdateBindings();
-        if(draftKeys!=null){draftKeys=Enumerable.Range(0,25).Select(BindingKeys.Code).ToArray();ShowKeys();}
+        if(draftKeys!=null)RefreshKeyDraft();
         if(planIndex>=0)FillPlan(planIndex,ReadPlan());
         SendAction(139);RefreshTransfer();Say(undo?"已撤销上次导入。":"已导入快捷键，旧版文件不变。");
     }
@@ -73,7 +73,7 @@ namespace Ys8Gear {
         string files;
         summary=LocalCheck(game,out files);
         var keys=KeyTransfer.TryRead(Path.Combine(folder,"hotkeys.txt"));
-        string keyState=keys==null?"缺失或格式异常":keys.Count(k=>k!=0)+" / 25 已绑定";
+        string keyState=keys==null?"缺失或格式异常":keys.Count(k=>k!=0)+" / "+keys.Length+" 已绑定";
         return "海岛手记  ·  "+PublicRelease.Current+Environment.NewLine+
             "目标版本  Steam 9885278"+Environment.NewLine+
             "系统  Windows "+BuildNumber()+"   /   "+(Environment.Is64BitProcess?"x64":"x86")+Environment.NewLine+
@@ -96,7 +96,7 @@ namespace Ys8Gear {
         finally{generate.IsEnabled=true;}
     }
     void StoreReport(){
-        var dialog=new Microsoft.Win32.SaveFileDialog{Title="保存诊断报告",DefaultExt=".txt",Filter="文本文件|*.txt",FileName="Ys8-R55-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt"};
+        var dialog=new Microsoft.Win32.SaveFileDialog{Title="保存诊断报告",DefaultExt=".txt",Filter="文本文件|*.txt",FileName="Ys8-R56-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt"};
         if(dialog.ShowDialog(this)!=true)return;
         if(!string.Equals(Path.GetExtension(dialog.FileName),".txt",StringComparison.OrdinalIgnoreCase) || File.Exists(dialog.FileName))
             throw new IOException("请指定一个新的 .txt 文件。");
@@ -105,7 +105,7 @@ namespace Ys8Gear {
         Say("诊断报告已保存。");
     }
     FrameworkElement MaintenancePage(){
-        var label=Stack(T("海岛手记",22),Sub("R55   ·   "+PublicRelease.Current));
+        var label=Stack(T("海岛手记",22),Sub("R56   ·   "+PublicRelease.Current));
         label.VerticalAlignment=VerticalAlignment.Center;label.Margin=new Thickness(20,10,0,0);
         var head=new Border{CornerRadius=new CornerRadius(16),Height=92,Child=label,
             Background=new ImageBrush(Scene.Art(theme)){Stretch=Stretch.Fill}};

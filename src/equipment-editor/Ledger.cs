@@ -57,7 +57,7 @@ namespace Ys8Gear {
         0,4,4,4,4,0,3,3,3,3,1,0,0,3,2,3,3,3,3,3,3,3,3,3,0,3,
         3,3,3,0,3,3,2,2,0,4,2,2,2,2,1,1,1,2,0,2,0,0,0,
     };
-    static bool Obtained(IslandSave s,int id){
+    internal static bool Obtained(IslandSave s,int id){
         return (s.Raw[0xc0b4+id/4] & (1<<(2*(id%4))))!=0;
     }
     static string FromItems(IslandSave s,int[] list,string title){

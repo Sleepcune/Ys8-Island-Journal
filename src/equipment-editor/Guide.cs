@@ -14,15 +14,16 @@ namespace Ys8Gear {
         public string BookmarkTitle{
             get{
                 string area=Page.Length>0?Page:Map;
-                if(Title.StartsWith(Map+" · ",StringComparison.Ordinal))return area+Title.Substring(Map.Length);
-                if(Title.StartsWith(area+" · ",StringComparison.Ordinal))return Title;
-                return Title+"   ·   "+area;
+                if(Title.StartsWith(Map+" · ",StringComparison.Ordinal))return Prefix+area+Title.Substring(Map.Length);
+                if(Title.StartsWith(area+" · ",StringComparison.Ordinal))return Prefix+Title;
+                return Prefix+Title+"   ·   "+area;
             }
         }
         public string Elevation{get{return "高度  "+Z.ToString("0.00");}}
         internal readonly string Map,Page;
         internal readonly double X,Y,Z;
         internal string Type="宝箱";
+        internal bool Hanging;
         // Script-spawned chests are initially parked off-map. The condition
         // is read on selection and again at the actual transfer.
         internal int Requirement;
@@ -146,7 +147,7 @@ namespace Ys8Gear {
             var old=Target;
             string q=keyword.Text.Trim();
             shown=bookmarks.AsEnumerable().Reverse().Concat(places).Where(x=>(missing.IsChecked==true?x.Id>0 && !opened.Contains(x.Id):kind.SelectedIndex==0 || x.Type==(string)kind.SelectedItem) &&
-                (x.Name+" "+x.Map+" "+(x.Type=="标记"?x.Page:"")).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
+                (x.Name+" "+x.Map+" "+(x.Type=="标记"?x.SearchMark:"")).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
             targets.ItemsSource=shown.Select(x=>(x.Type=="标记"?x.BookmarkTitle:x.Name)+"    ·    "+(x.Id!=0 && haveMarks?(opened.Contains(x.Id)?"已开":"未开"):x.Type)).ToArray();
             if(shown.Length>0)targets.SelectedIndex=Math.Max(0,Array.IndexOf(shown,old));
             ShowGoal();

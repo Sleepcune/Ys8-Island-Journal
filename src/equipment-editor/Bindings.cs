@@ -7,24 +7,30 @@ using System.Windows.Threading;
 
 namespace Ys8Gear {
  internal static class BindingKeys {
-    static readonly int[] Default={17,117,118,0,0,0,0,0,113,114,116,119,120,121,122,32,0,0,115,0,0,0,0,0,0};
+    static readonly int[] Default={17,117,118,0,0,0,0,0,113,114,116,119,120,121,122,32,0,0,115,0,0,0,0,0,0,0};
+    internal static int Count{get{return Default.Length;}}
     static int[] keys=Default;
     internal static int[] Factory(){return (int[])Default.Clone();}
+    internal static int[] Snapshot(){return (int[])keys.Clone();}
+    internal static bool Current(int[] value){return value!=null && keys.SequenceEqual(value);}
+    internal static bool Allowed(int i,int k){
+        return k==0 || k==32 || (k==17 && i==0) || (k>=48 && k<=57) || (k>=65 && k<=90) || (k>=96 && k<=105) || (k>=112 && k<=123);
+    }
     static long stamp=-1;
     internal static int Code(int n){return keys[n];}
     internal static bool Assigned(int key){return key!=0 && keys.Contains(key);}
-    internal static string Name(int n){
-        int k=Code(n);
+    internal static string Name(int n){return Label(Code(n));}
+    internal static string Label(int k){
         return k==0?"未绑定":k==32?"空格":k==17?"Ctrl":k>=112?"F"+(k-111):k>=96?"Num "+(k-96):((char)k).ToString();
     }
     internal static bool Held(int n){return Code(n)!=0 && Workshop.Down(Code(n));}
     internal static int[] Parse(string text){return Validated(text)??Default;}
     internal static int[] Validated(string text){
         var a=text.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
-        if(a.Length!=8 && a.Length!=18 && a.Length!=19 && a.Length!=Default.Length)return null;
+        if(a.Length!=8 && a.Length!=18 && a.Length!=19 && a.Length!=25 && a.Length!=Default.Length)return null;
         var b=new int[Default.Length];
         for(int i=0;i<a.Length;i++){
-            int k;if(!int.TryParse(a[i],out k) || !(k==0 || k==32 || (k==17 && i==0) || (k>=48 && k<=57) || (k>=65 && k<=90) || (k>=96 && k<=105) || (k>=112 && k<=123)) || (k!=0 && b.Contains(k)))return null;
+            int k;if(!int.TryParse(a[i],out k) || !Allowed(i,k) || (k!=0 && b.Contains(k)))return null;
             b[i]=k;
         }
         for(int i=a.Length;i<b.Length;i++)if(!b.Contains(Default[i]))b[i]=Default[i];

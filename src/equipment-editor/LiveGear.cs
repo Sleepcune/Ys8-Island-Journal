@@ -39,7 +39,7 @@ namespace Ys8Gear
         [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(SafeProcessHandle h,IntPtr address,byte[] data,IntPtr size,out IntPtr copied);
         [DllImport("kernel32.dll")] static extern bool WriteProcessMemory(SafeProcessHandle h,IntPtr address,byte[] data,IntPtr size,out IntPtr copied);
 
-        public LiveGear(Process game,Catalog source)
+        public LiveGear(Process game,Catalog source,bool view=false)
         {
             catalog=source;
             string file=Path.Combine(source.Root,"ys8.exe");
@@ -51,14 +51,15 @@ namespace Ys8Gear
                     throw new IOException("游戏版本与实时装备不匹配。");
             module=game.MainModule.BaseAddress.ToInt64();
             disk=source.Items.ToDictionary(g=>g.Id);
-            handle=OpenProcess(0x100000|0x10|0x20|0x8,false,game.Id);
+            ViewMode=view;
+            handle=OpenProcess(Rights(view),false,game.Id);
             if(handle.IsInvalid || game.HasExited)
             {
                 handle.Dispose();
                 throw new IOException("无法连接游戏。");
             }
         }
-        public void Dispose(){try{if(Armed && Alive)ResetRoute();if(ToolMode!=0 && Alive)try{ToggleTools(0);}catch(IOException){} if(Previewing)RestoreRule();}finally{handle.Dispose();}}
+        public void Dispose(){try{if(ViewMode)return;if(Armed && Alive)ResetRoute();if(ToolMode!=0 && Alive)try{ToggleTools(0);}catch(IOException){} if(Previewing)RestoreRule();}finally{handle.Dispose();}}
 
         byte[] Read(long at,int size)
         {
@@ -202,7 +203,7 @@ namespace Ys8Gear
         void Write(Change change,byte[] bytes)
         {
             IntPtr written;
-            if(!WriteProcessMemory(handle,new IntPtr(change.At),bytes,new IntPtr(bytes.Length),out written) ||
+            if(!StoreMemory(new IntPtr(change.At),bytes,new IntPtr(bytes.Length),out written) ||
                 written.ToInt64()!=bytes.Length || !Read(change.At,bytes.Length).SequenceEqual(bytes))
                 throw new IOException("写入后校验失败，请核对当前数值。");
         }

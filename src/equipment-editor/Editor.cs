@@ -512,14 +512,16 @@ namespace Ys8Gear
         [STAThread]
         public static void Main(string[] args)
         {
+            bool observe=args.Length==1 && args[0]=="--observe";
+            string restart=null;
             bool offline=args.Length==1 && args[0]=="--offline";
             bool quick=args.Length==1 && args[0]=="--quick";
             int route=Workshop.Route(args.Length==1?args[0]:"--home");
             const string title="伊苏 VIII 修改器";
             bool first;
-            using(var single=new Mutex(true,offline?null:@"Local\Ys8WorkshopR55",out first))
+            using(var single=new Mutex(true,offline?null:@"Local\Ys8WorkshopR56",out first))
             {
-                if(!first){if(!quick)Workshop.Forward(route);return;}
+                if(!first){if(observe)MessageBox.Show("请在已打开的修改器中切换到只读游览。",title);else if(!quick)Workshop.Forward(route);return;}
                 try
                 {
                     var root=Directory.GetParent(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\')).FullName;
@@ -528,7 +530,7 @@ namespace Ys8Gear
                     if(Environment.GetEnvironmentVariable("YS8_WORKSHOP_GPU")!="1")
                         System.Windows.Media.RenderOptions.ProcessRenderMode=System.Windows.Interop.RenderMode.SoftwareOnly;
                     var app=new Application();
-                    if(!offline)KeyTransfer.Start();
+                    if(!offline && !observe)KeyTransfer.Start();
                     var source=new Catalog(root);
                     if(offline){
                         app.Run(new Workshop(source,8,false,true));
@@ -537,14 +539,19 @@ namespace Ys8Gear
                         w.Loaded+=(o,e)=>w.Dispatcher.BeginInvoke(new Action(w.QuickStart));
                         app.Run(w);
                     }else {
-                        var window=new Workshop(source,route,true);
-                        window.ContentRendered+=(s,e)=>window.WindowReady();
+                        var window=new Workshop(source,observe?16:route,!observe,false,observe);
+                        if(!observe)window.ContentRendered+=(s,e)=>window.WindowReady();
                         app.Run(window);
+                    if(window.RestartOther)restart=observe?"--home":"--observe";
                     }
                 }
                 catch(Exception e){MessageBox.Show(e.Message,title);}
             }
+            if(restart!=null)try{
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo{
+                    FileName=System.Reflection.Assembly.GetExecutingAssembly().Location,Arguments=restart,
+                    UseShellExecute=false,WorkingDirectory=AppDomain.CurrentDomain.BaseDirectory});
+            }catch(Exception e){MessageBox.Show(e.Message,title);}
         }
     }
 }
-

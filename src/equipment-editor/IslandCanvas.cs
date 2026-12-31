@@ -205,7 +205,7 @@ namespace Ys8Gear {
             foreach(var z in Zones)foreach(var r in z.Rooms){
                 if(r==Selected || r==Player || r==hover)continue;
                 bool goal=Objective(r);var tag=TagAt(r);
-                if(goal || tag!=null){Pin(dc,r,goal?"剧情 · "+r.Area.Title:tag.Title.StartsWith(tag.Map+" · ",StringComparison.Ordinal)?r.Area.Title+" · 标记":tag.Title,goal?Orange:Jade,false);done.Add(z);}
+                if(goal || tag!=null){Pin(dc,r,goal?"剧情 · "+r.Area.Title:tag.Title.StartsWith(tag.Map+" · ",StringComparison.Ordinal)?r.Area.Title+" · 标记":tag.Title,goal?Orange:MapPanel.FlagColors[tag.Tint],false);done.Add(z);}
             }
             if(Labels){
                 // BuildAtlas sorted by ascending footprint once. Empty outlines are skipped.

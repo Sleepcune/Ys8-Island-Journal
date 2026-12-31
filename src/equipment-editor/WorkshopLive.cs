@@ -324,7 +324,7 @@ namespace Ys8Gear
             float charge=BitConverter.ToSingle(Read(at,4),0);
             if(charge>0 && charge<120 && Current() && InFront() && (Num(leader+0x9b8)&256)!=0){
                 IntPtr copied;
-                if(!WriteProcessMemory(handle,new IntPtr(at),BitConverter.GetBytes(120f),new IntPtr(4),out copied) || copied.ToInt64()!=4)
+                if(!StoreMemory(new IntPtr(at),BitConverter.GetBytes(120f),new IntPtr(4),out copied) || copied.ToInt64()!=4)
                     throw new IOException("冲刺充能失败。");
             }
         }

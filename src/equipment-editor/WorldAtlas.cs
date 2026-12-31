@@ -208,9 +208,14 @@ namespace Ys8Gear {
     }
     public sealed partial class LiveGear {
         internal IslandSurvey ReadIsland(MapIndex index){
+            IslandSave unused;
+            return ReadIsland(index,out unused);
+        }
+        internal IslandSurvey ReadIsland(MapIndex index,out IslandSave s,bool includeFish=false){
             var here=PlayerSpot();
             if(here==null)throw new IOException("等待读档。");
-            long m=IslandRoot();var s=new IslandSave(m,engine,leader,true);
+            long m=IslandRoot();s=new IslandSave(m,engine,leader,true);
+            if(includeFish){CopyFishCounts(s);Read(m+0x22c92,243).CopyTo(s.Raw,0xc0b4);}
             int mission=TrialFlag(544);BitConverter.GetBytes(mission).CopyTo(s.Raw,IslandSave.Flag(544));
             foreach(int id in Spot.Boxes.Where(b=>b.Requirement!=0).Select(b=>b.Requirement).Concat(new[]{456,929}))
                 BitConverter.GetBytes(TrialFlag(id)).CopyTo(s.Raw,IslandSave.Flag(id));

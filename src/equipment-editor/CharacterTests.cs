@@ -354,6 +354,87 @@ namespace Ys8Gear
             Check(before.SequenceEqual(File.ReadAllBytes(Path.Combine(dir,"savedata.dat"))) &&
                 !Directory.Exists(Path.Combine(cat.Root,@"Ys8-ModProject\equipment\progress-copies")),"simulation creates no export or source changes");
         }
+        static void WaitUi(Workshop w,Func<bool> done){
+            var ms=Stopwatch.StartNew();
+            while(!done() && ms.ElapsedMilliseconds<10000){
+                w.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{}));
+                System.Threading.Thread.Sleep(6);
+            }
+            if(!done())throw new Exception("Async fixture timeout.");
+        }
+        static void CapacityCheck(Workshop w,string root,string from){
+            // A new slot in the generated fixture, not the input save sandbox.
+            var slot=Path.Combine(Archive45.Slots(root),"data0142");
+            var library=Archive45.Library(root);
+            Field(w,"autoOn",true);
+            Call(w,"SetBaseline");
+            Directory.CreateDirectory(slot);
+            foreach(var file in Archive45.Parts)File.Copy(Path.Combine(from,file),Path.Combine(slot,file));
+            string data=Path.Combine(slot,"savedata.dat");
+            File.SetLastWriteTimeUtc(data,DateTime.UtcNow.AddMinutes(-2));
+            string first=null;
+            for(int i=0;i<Archive45.Limit;i++){
+                var folder=Path.Combine(library,"A_"+i.ToString("D17")+"_data0160_A12345678901");
+                if(first==null)first=folder;
+                Directory.CreateDirectory(folder);
+                foreach(string n in Archive45.Parts)File.WriteAllText(Path.Combine(folder,n),"test");
+            }
+            Field(w,"vaultNext",DateTime.MinValue);Call(w,"CheckVaultClock");
+            var next=(DateTime)Get(w,"vaultNext");
+            Check((bool)Get(w,"vaultFull") && !(bool)Get(w,"vaultBusy") && next>DateTime.UtcNow.AddSeconds(50) &&
+                ((TextBlock)Get(w,"vaultCapacity")).Text.Contains("暂停"),"full automatic vault pauses without starting an archive");
+            Call(w,"CheckVaultClock");
+            Check((DateTime)Get(w,"vaultNext")==next && Archive45.AtLimit(Archive45.List(root,true)),"full vault avoids repeated attempts");
+            var manual=Archive45.Copy(root,from,false);
+            Check(Archive45.Check(manual).Raw.SequenceEqual(new IslandSave(from).Raw),"manual backup works while automatic queue is paused");
+            Directory.Move(first,Path.Combine(library,"out-of-rotation"));
+            using(var held=File.Open(data,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+                Field(w,"vaultNext",DateTime.MinValue);Call(w,"CheckVaultClock");
+                WaitUi(w,()=>!(bool)Get(w,"vaultBusy"));
+                Check(!(bool)Get(w,"vaultFull") && (DateTime)Get(w,"vaultNext")>DateTime.UtcNow.AddSeconds(50) &&
+                    !Archive45.AtLimit(Archive45.List(root,true)),"locked file backs off and stays pending");
+            }
+            Field(w,"vaultNext",DateTime.MinValue);Call(w,"CheckVaultClock");
+            WaitUi(w,()=>!(bool)Get(w,"vaultBusy"));
+            var history=Archive45.List(root,true);
+            Check(Archive45.AtLimit(history) && history.Any(p=>p.Contains("_data0142_") && Archive45.Check(p).Raw.SequenceEqual(new IslandSave(from).Raw)),
+                "one released slot resumes and copies the pending save");
+            Check(Archive45.Copy(root,slot,true)==null && !Directory.EnumerateDirectories(library,"pending_*").Any(),
+                "complete duplicate ignored without leaving temporary copies");
+            Field(w,"autoOn",false);Call(w,"VaultStatus",false);
+        }
+        static void QuickChecks(Workshop w,Catalog cat,string dest){
+            Call(w,"RefreshKeyDraft");
+            var draft56=(int[])Get(w,"draftKeys");
+            var buttons56=(Button[])Get(w,"keyButtons");
+            Check(draft56.Length==26 && buttons56.Length==26 && BindingKeys.Current(draft56) && buttons56[25].Content.ToString()==BindingKeys.Name(25),
+                "post-import refresh shows all 26 controls");
+            draft56[25]=BindingKeys.Code(25)==0?67:0;
+            Check(!BindingKeys.Current(draft56) && (bool)typeof(Workshop).GetProperty("PendingKeys",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(w,null),"draft cannot mutate currently bound keys");
+            Call(w,"RefreshKeyDraft");
+            Call(w,"EditQuick");w.UpdateLayout();
+            var inputs=(ComboBox[])Get(w,"quickBoxes");
+            Check(inputs.Length==9 && inputs.All(x=>x.Items.Count==26),"nine independent quick slots");
+            inputs[1].SelectedIndex=4;
+            Check(inputs[4].SelectedIndex==1 && inputs[1].SelectedIndex==4,"editing a duplicate swaps both slots");
+            inputs[1].SelectedIndex=11;inputs[0].SelectedIndex=9;
+            var card=(Border)Get(w,"quickEditor");
+            var strip=(Grid)((DockPanel)card.Child).Children[0];
+            Render(w,Path.Combine(dest,"quick-layout.png"));
+            strip.Children.OfType<Button>().Single(b=>b.Content.ToString()=="保存布局").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var reopened=new Workshop(cat);
+            var order=(int[])Get(reopened,"quickOrder");
+            Check(order[0]==9 && order[1]==11 && order[4]==1 && order.Distinct().Count()==9 && card.Visibility==Visibility.Collapsed,
+                "save and reopen custom quick layout");
+            Call(w,"EditQuick");
+            strip.Children.OfType<Button>().Single(b=>b.Content.ToString()=="恢复默认").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            strip.Children.OfType<Button>().Single(b=>b.Content.ToString()=="取消").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(((int[])Get(w,"quickOrder")).SequenceEqual(order),"cancel does not commit quick defaults");
+            Call(w,"EditQuick");
+            strip.Children.OfType<Button>().Single(b=>b.Content.ToString()=="恢复默认").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            strip.Children.OfType<Button>().Single(b=>b.Content.ToString()=="保存布局").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(((int[])Get(w,"quickOrder")).SequenceEqual(QuickGrid.Default()),"commit quick defaults");
+        }
         static void WorkshopTests(LiveGear live,Catalog cat,string dest,string saves){
             string root=Path.Combine(dest,"qa-"+Guid.NewGuid().ToString("N"));
             string dir=Path.Combine(root,@"savedata\steamsave\data0001");
@@ -369,7 +450,7 @@ namespace Ys8Gear
             }
             Check(eligible==329,"all chest landings grounded 329/329");
             Directory.CreateDirectory(Path.Combine(root,"inc"));Directory.CreateDirectory(Path.Combine(root,@"text\ja"));
-            foreach(string file in new[]{@"text\ja\timeatk.csv",@"inc\scr_inc.h"})File.Copy(Path.Combine(cat.Root,file),Path.Combine(root,file));
+            foreach(string file in new[]{@"text\ja\timeatk.csv",@"inc\3dicon.h",@"inc\scr_inc.h"})File.Copy(Path.Combine(cat.Root,file),Path.Combine(root,file));
             var files=Directory.GetDirectories(Path.Combine(saves,@"savedata\steamsave"),"data????").Where(x=>File.Exists(Path.Combine(x,"savedata.dat"))).OrderByDescending(x=>File.GetLastWriteTime(Path.Combine(x,"savedata.dat"))).ToArray();
             foreach(string folder in files){
                 var data=new IslandSave(folder);
@@ -405,12 +486,12 @@ namespace Ys8Gear
             Console.WriteLine("terrain within .4: "+matches+"/"+files.Length);
             File.Copy(Path.Combine(cat.Root,@"text\ja\mapwarp.csv"),Path.Combine(root,@"text\ja\mapwarp.csv"));
             var real=cat.Root;
-            foreach(string csv in new[]{"fish","quest","drchara","item","monslib"})File.Copy(Path.Combine(real,@"text\ja",csv+".csv"),Path.Combine(root,@"text\ja",csv+".csv"));
+            foreach(string csv in new[]{"fish","fisharea","status","itempt","quest","drchara","item","monslib"})File.Copy(Path.Combine(real,@"text\ja",csv+".csv"),Path.Combine(root,@"text\ja",csv+".csv"));
             var latest=new IslandSave(files.Where(x=>!x.EndsWith("0255")).OrderByDescending(x=>File.GetLastWriteTime(Path.Combine(x,"savedata.dat"))).First());
             var steam=new AchievementCache(saves);
             Console.WriteLine("Steam "+steam.Count+" "+steam.Status);
             var oldKeys=BindingKeys.Parse("17 117 118 113 0 0 0 0");
-            Check(oldKeys.Length==25 && oldKeys[8]==0 && oldKeys[3]==113 && oldKeys[15]==32,"legacy eight keys retain priority");
+            Check(oldKeys.Length==26 && oldKeys[8]==0 && oldKeys[3]==113 && oldKeys[15]==32,"legacy eight keys retain priority");
             Check(BindingKeys.Parse("17 117 118 0 0 0 0 0 115 114 116 119 120 121 122 32 0 0")[18]==0,"older panel on F4 has priority over one hit");
             Check(BindingKeys.Parse("17 117 118 0 0 0 0 0 115 115 116 119 120 121 122 32 0 0")[8]==113,"duplicate bindings rejected");
             Check(BindingKeys.Parse("17 117 118 0 0 0 0 0 113 114 116 119 120 121 122 32 0 0 115")[18]==115,"one hit key parsed");
@@ -617,10 +698,12 @@ namespace Ys8Gear
             Check(File.Exists(Path.Combine(root,@"Ys8-ModProject\equipment\plans46.txt")),"plans persist");
             Call(w,"SelectPage",13);w.UpdateLayout();
             Check(((ListBox)Get(w,"copies")).Items.Count>=1,"history visible");
+            CapacityCheck(w,root,dir);
             Call(w,"SelectPage",10);w.UpdateLayout();
             Call(w,"ApplyTint",2,false);Check(((Grid)Get(w,"homeGrid")).Children.Count==4,"home layout cards");
             Call(w,"EditHome");w.UpdateLayout();Check(((Border)Get(w,"layoutSheet")).Visibility==Visibility.Visible,"home layout editor");Render(w,Path.Combine(dest,"layout.png"));
             Call(w,"SelectPage",11);w.UpdateLayout();Check((bool)Get(w,"padEnabled"),"controller settings");Render(w,Path.Combine(dest,"pad-settings.png"));
+            QuickChecks(w,cat,dest);
             Call(w,"SelectPage",10);w.UpdateLayout();
             Call(w,"SelectPage",10);
             Call(w,"ApplyTint",2,false);
@@ -874,6 +957,20 @@ namespace Ys8Gear
             Call(w,"ReturnMark");
             Check(Math.Abs(live.PlayerSpot().X+125)<.01,"return to bookmark");
             Check(Refused(()=>live.Jump(new Spot(0,"","mp1305","",1,2,3))),"reject other maps");
+            var current56=live.PlayerSpot();
+            foreach(var type in new[]{"水域","采集","魔物"}){
+                var rawPin=new Spot(0,"",current56.Map,"",current56.X+1,current56.Y,current56.Z){Type=type};
+                Check(Refused(()=>live.Jump(rawPin)) && live.PlayerSpot().Distance(current56)<.001,"reject raw reference "+type);
+            }
+            Field(live,"ViewMode",true);
+            try{
+                Check(Refused(()=>live.Jump(new Spot(0,"",current56.Map,"",current56.X+1,current56.Y,current56.Z))) &&
+                    live.PlayerSpot().Distance(current56)<.001,"observer stops same scene jump");
+                bool failed=false;
+                try{Call(live,"StoreMemory",IntPtr.Zero,new byte[]{1},new IntPtr(1),IntPtr.Zero);}
+                catch(TargetInvocationException e){failed=e.InnerException is IOException && e.InnerException.Message.Contains("只读");}
+                Check(failed,"shared write gate rejects observer even with writable fixture handle");
+            }finally{Field(live,"ViewMode",false);}
             long base45=(long)Get(live,"engine");
             foreach(var box in panel.Boxes)Marshal.WriteInt32(new IntPtr(base45+0x2c6a10+box.Id*4),0);
             ((CheckBox)Get(w,"chainMode")).IsChecked=true;
@@ -983,6 +1080,86 @@ namespace Ys8Gear
         }
 
         // Synthetic player, menu and crystal table in this test process. No game or real saves are written.
+        static void CollectionChecks(Catalog cat,LiveGear live,MapIndex atlas,string dest){
+            IslandSave snap;
+            var state=live.ReadIsland(atlas,out snap,true);
+            var grid=atlas.Rooms[state.Here].Zone.Grid;
+            Check(!live.FieldChanged(snap,0,null) && !live.FieldChanged(snap,1,null) && !live.FieldChanged(snap,2,grid),
+                "no refresh on stable collection data");
+            var row=new IntPtr(snap.World+0x2ec588+0x54+24);
+            short before=Marshal.ReadInt16(row);
+            try{
+                Marshal.WriteInt16(row,1);
+                live.ReadIsland(atlas,out snap,true);
+                Marshal.WriteInt16(row,2);
+                Check(live.FieldChanged(snap,0,null) && !live.FieldChanged(snap,1,null),
+                    "repeat catch changes the fish count only");
+            }finally{Marshal.WriteInt16(row,before);}
+            live.ReadIsland(atlas,out snap,true);
+            var flags=new IntPtr(snap.Manager+0x22c92+100);
+            byte was=Marshal.ReadByte(flags);
+            try{
+                Marshal.WriteByte(flags,(byte)(was^1));
+                Check(!live.FieldChanged(snap,0,null) && live.FieldChanged(snap,1,null) && live.FieldChanged(snap,2,grid),
+                    "material mark refreshes source and route");
+            }finally{Marshal.WriteByte(flags,was);}
+            var firstCell=new IntPtr(snap.Manager+0x310c0+grid.Start-Exploration.Offset);
+            byte cell=Marshal.ReadByte(firstCell);
+            try{
+                Marshal.WriteByte(firstCell,(byte)(cell^1));
+                Check(live.FieldChanged(snap,2,grid) && !live.FieldChanged(snap,0,grid),"only active survey samples footprint");
+            }finally{Marshal.WriteByte(firstCell,cell);}
+            var data=new FieldCatalog(cat.Root,atlas);
+            var w=new Workshop(cat,16,false,false,true){ShowActivated=false,ShowInTaskbar=false,
+                WindowStartupLocation=WindowStartupLocation.Manual,Left=-8000,Top=-8000};
+            Field(w,"fieldData",System.Threading.Tasks.Task.FromResult(data));
+            w.Show();((System.Windows.Threading.DispatcherTimer)Get(w,"poll")).Stop();
+            try{
+                Field(w,"live",live);
+                var page=(Workshop.FieldDesk)Get(w,"fields");
+                page.Resume();
+                Call(page,"SetMask",FishPlans.All,true);
+                var pools=page.places.Items.Cast<Workshop.FieldDesk.Entry>().Where(i=>i.Pin.Map=="mp1201").ToArray();
+                Check(pools.Length==2,"both dock locations appear in collection UI");
+                var cmd=(Button)Get(page,"go");
+                for(int i=0;i<14;i++)page.places.SelectedItem=pools[i%2];
+                Check(Get(page,"target")==null && !cmd.IsEnabled,"invalidate previous location synchronously");
+                WaitUi(w,()=>!(bool)Get(page,"working"));
+                var landing=(Spot)Get(page,"target");
+                var sketch=(MapPanel)Get(page,"sketch");
+                Check(sketch.Feature==pools[1].Pin && sketch.Pool==pools[1].Water && landing!=null &&
+                    landing.Map==pools[1].Pin.Map && landing==sketch.Goal,"last click wins after rapid changes");
+                Check(!cmd.IsEnabled && !((Button)Get(page,"back")).IsEnabled && !((Button)Get(page,"capture")).IsVisible,
+                    "read-only UI never offers travel or recording");
+                Check(Refused(()=>page.Depart()),"read-only route rejects programmatic departure");
+                var old=live.PlayerSpot();cmd.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(live.PlayerSpot().Distance(old)<.001 && !live.Armed,"no arrival after observer button event");
+                page.places.SelectedItem=pools[0];page.Suspend();
+                WaitUi(w,()=>{return !cmd.IsEnabled;});
+                Check(Get(page,"target")==null,"suspending invalidates pending preview");
+                page.Release();
+                Check(sketch.Faces.Count==0 && (string)Get(page,"lastMap")=="","off-page terrain release clears scene key");
+                page.Resume();Call(page,"SetMask",FishPlans.All,true);
+                ((CheckBox)Get(page,"shore")).IsChecked=true;Call(page,"RenderRows");
+                WaitUi(w,()=>Get(page,"banks")!=null && !(bool)Get(page,"working"));
+                Check(sketch.Faces.Count>0 && sketch.Feature!=null,"same map reloads after terrain release");
+                Check(page.places.Items.Count>=2 && page.places.Items.Cast<Workshop.FieldDesk.Entry>().All(i=>((ShoreIndex)Get(page,"banks")).Includes(i.Water)),
+                    "asynchronous shore index filters unavailable rooms");
+                ((CheckBox)Get(page,"shore")).IsChecked=false;
+                page.MoveTo(1,0,null);
+                Check(page.master.Items.Count>0,"source UI builds from local tables");
+                page.MoveTo(2,0,null);Check(page.master.Items.Count>0,"regional plan in reader");
+                page.MoveTo(3,0,null);WaitUi(w,()=>!(bool)Get(page,"working"));
+                Check(page.master.Items.Count>0 && !((FrameworkElement)Get(page,"markEditor")).IsVisible,"bookmarks in reader have no edit controls");
+                page.MoveTo(4,0,null);
+                Check(page.master.Items.Count>0,"beast placements in reader");
+                page.MoveTo(0,0,null);Call(page,"SetMask",FishPlans.All,true);
+                WaitUi(w,()=>!(bool)Get(page,"working"));w.UpdateLayout();
+                Render(w,Path.Combine(dest,"collection-readonly.png"));
+                Call(w,"ViewOnly",6);
+                Check((int)Get(w,"tabIndex")==16,"unknown reader route cannot open character editor");
+            }finally{Field(w,"live",null);w.Close();}
+        }
         static void RouteTests(Workshop w,Catalog cat,LiveGear live,string dest){
             ((CheckBox)Get(w,"autoTravel")).IsChecked=false;
             long addr=(long)Get(live,"module"),owner=addr+0x500000,table=addr+0x700000,strings=table+90*80;
@@ -1061,15 +1238,34 @@ namespace Ys8Gear
             stand(jungle);
             ((TextBox)Get(w,"tagName")).Text="丛林营地";
             Call(w,"CapturePlace");
+            var beforeRename=(Spot)Get(w,"selectedMark");
+            var markCoords=Path.Combine(cat.Root,@"Ys8-ModProject\equipment\locations.txt");
+            var originalCoordinates=File.ReadAllBytes(markCoords);
+            Call(w,"UpdateNote",beforeRename,"采集","蜂蜜在河畔",2,true);
+            Check(beforeRename.Star && beforeRename.Tint==2 && beforeRename.Group=="采集" && beforeRename.Memo=="蜂蜜在河畔" &&
+                File.ReadAllBytes(markCoords).SequenceEqual(originalCoordinates),"mark metadata leaves legacy coordinates untouched");
+            var notesPath=Path.Combine(cat.Root,@"Ys8-ModProject\equipment\marker-notes56.tsv");
+            var beforeExternal=File.ReadAllBytes(notesPath);
+            File.AppendAllText(notesPath,"external\n");
+            bool abortedRename=false;
+            ((TextBox)Get(w,"tagName")).Text="未提交";
+            try{Call(w,"RenamePlace");}catch(TargetInvocationException e){abortedRename=e.InnerException is IOException;}
+            Check(abortedRename && File.ReadAllBytes(markCoords).SequenceEqual(originalCoordinates) &&
+                File.ReadAllText(notesPath).Contains("external") && Get(w,"selectedMark")==beforeRename,"external marker notes block both halves of rename");
+            File.WriteAllBytes(notesPath,beforeExternal);
             ((TextBox)Get(w,"tagName")).Text="林间水晶";
             Call(w,"RenamePlace");
             var mark=(Spot)Get(w,"selectedMark");
             Check(mark.Map=="mp2303" && mark.Title=="林间水晶" && Math.Abs(mark.Z-jungle.Z)<.001,"rename without moving a bookmark");
+            Check(mark.Star && mark.Prefix.Contains("采集") && mark.SearchMark.Contains("蜂蜜") && mark.Tint==2,"rename retains bookmark details");
             // A new session from the village, before mounting the travel page.
             stand(village);
             var fresh=new Workshop(cat);
             Field(fresh,"live",live);
             ((CheckBox)Get(fresh,"autoTravel")).IsChecked=false;
+            var persisted=(Spot)Get(fresh,"selectedMark");
+            Check(persisted.NoteKey==mark.NoteKey && persisted.Star && persisted.Group==mark.Group && persisted.Tint==2 &&
+                persisted.Memo==mark.Memo,"renamed marker metadata survives restart");
             Call(fresh,"ReturnMark");
             var clock=(System.Windows.Threading.DispatcherTimer)Get(fresh,"routeClock");
             Check(((Grid[])Get(fresh,"slots"))[5].Children.Count==0 && clock.IsEnabled &&
@@ -1120,6 +1316,7 @@ namespace Ys8Gear
             var world=(Workshop.IslandDesk)Get(w,"desk");
             Call(w,"ShowIsland",true);
             WaitForWorld(world,()=>world.index!=null && world.island.Image!=null && world.survey!=null && world.survey.Live);
+            CollectionChecks(cat,live,world.index,dest);
             var forestRoom=world.index.Rooms["mp2303"];
             Check(world.survey.Here=="mp1201" && world.survey.Visited.Contains("mp2303"),"island loads current player and visited forest");
             Check(world.island.Image.PixelWidth==2048 && world.island.Image.PixelHeight==2048,"half-size world rendering");
@@ -1495,4 +1692,3 @@ namespace Ys8Gear
         }
     }
 }
-

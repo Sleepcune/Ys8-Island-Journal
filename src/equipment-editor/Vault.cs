@@ -32,7 +32,11 @@ namespace Ys8Gear {
         if(!sum.SequenceEqual(Fingerprint(dir)))throw new IOException("备份校验失败，已阻止恢复。");
         return new IslandSave(dir);
     }
-    internal static string Copy(string root,string dir,bool automatic){
+    internal const int Limit=30;
+        internal static bool AtLimit(IEnumerable<string> folders){
+            return folders.Count(p=>Path.GetFileName(p).StartsWith("A_",StringComparison.Ordinal))>=Limit;
+        }
+        internal static string Copy(string root,string dir,bool automatic){
         if(!List(root,false).Contains(dir))throw new IOException("请选择正式存档槽。");
         var save=new IslandSave(dir);
         string[] hash=Fingerprint(dir);
@@ -40,7 +44,7 @@ namespace Ys8Gear {
         var all=List(root,true);
         if(automatic){
             if(all.Any(p=>p.EndsWith(tail) && File.ReadAllLines(Path.Combine(p,"sha256.txt")).SequenceEqual(hash) && Fingerprint(p).SequenceEqual(hash)))return null;
-            if(all.Count(p=>Path.GetFileName(p).StartsWith("A_"))>=30)throw new IOException("自动备份已达 30 份，请移走旧备份。");
+            if(AtLimit(all))throw new IOException("自动备份已达 30 份，请移走旧备份。");
         }
         string dest=Path.Combine(parent,(automatic?"A_":"M_")+DateTime.Now.ToString("yyyyMMddHHmmssfff")+tail);
         string temp=Path.Combine(parent,"pending_"+Guid.NewGuid().ToString("N"));
@@ -92,17 +96,28 @@ namespace Ys8Gear {
             if(autoOn)SetBaseline();
         }catch(IOException){autoOn=false;}
     }
+    bool vaultFull;
+    readonly TextBlock vaultCapacity=Sub("");
+    void VaultStatus(bool full){
+        bool notify=full && !vaultFull;
+        vaultFull=full;
+        string message=!autoOn?"":full?"自动备份已暂停  ·  30 / 30，请移走旧备份。释放空位后自动继续。":"每 10 秒检查一次，最多保留 30 份自动备份。";
+        if(vaultCapacity.Text!=message)vaultCapacity.Text=message;
+        if(notify)Say(message,true);
+    }
     void CheckVaultClock(){
         if(!autoOn || vaultBusy || DateTime.UtcNow<vaultNext)return;
         vaultNext=DateTime.UtcNow.AddSeconds(10);
         try{
+            VaultStatus(Archive45.AtLimit(Archive45.List(catalog.Root,true)));
+            if(vaultFull){vaultNext=DateTime.UtcNow.AddMinutes(1);return;}
             foreach(string p in Archive45.List(catalog.Root,false)){
                 long old,now=Stamp(p);
                 if((!saveStamps.TryGetValue(p,out old)||old!=now) && DateTime.UtcNow.Ticks-now>=TimeSpan.FromSeconds(4).Ticks){
                     Backup(p,true);return;
                 }
             }
-        }catch(Exception e){vaultMessage.Text=e.Message;}
+        }catch(Exception e){vaultMessage.Text=e.Message;vaultNext=DateTime.UtcNow.AddMinutes(1);}
     }
     async void Backup(string dir,bool automatic){
         if(vaultBusy || dir==null){if(!automatic)Say("请选择存档或等待备份完成。");return;}
@@ -113,7 +128,7 @@ namespace Ys8Gear {
             saveStamps[dir]=stamp;
             vaultMessage.Text=item==null?"已有相同备份":"校验通过  ·  "+Archive45.Label(item,true);
             if(tabIndex==13)RefreshVault();
-        }catch(Exception e){vaultMessage.Text=e.Message;if(!automatic || tabIndex==13)Say(e.Message,true);}
+        }catch(Exception e){vaultMessage.Text=e.Message;if(automatic)vaultNext=DateTime.UtcNow.AddMinutes(1);if(!automatic || tabIndex==13)Say(e.Message,true);}
         finally{vaultBusy=false;}
     }
     string ChosenSave{get{return vaultSlot.SelectedIndex>=0 && vaultSlot.SelectedIndex<savePaths.Length?savePaths[vaultSlot.SelectedIndex]:null;}}
@@ -122,6 +137,7 @@ namespace Ys8Gear {
         string old=ChosenSave;updatingVault=true;
         try{
             savePaths=Archive45.List(catalog.Root,false);copyPaths=Archive45.List(catalog.Root,true);
+            VaultStatus(autoOn && Archive45.AtLimit(copyPaths));
             vaultSlot.ItemsSource=savePaths.Select(p=>Archive45.Label(p,false)).ToArray();
             vaultSlot.SelectedIndex=savePaths.Length>0?Math.Max(0,Array.IndexOf(savePaths,old)):-1;
             copies.ItemsSource=copyPaths.Select(p=>Archive45.Label(p,true)).ToArray();
@@ -152,12 +168,12 @@ namespace Ys8Gear {
             Do("备份当前槽",()=>Backup(ChosenSave,false),true),T("历史版本",17));
         DockPanel.SetDock(head,Dock.Top);panel.Children.Add(head);panel.Children.Add(ListStyle(copies));
         autoBackup.IsChecked=autoOn;autoBackup.Click+=(s,e)=>{
-            try{bool on=autoBackup.IsChecked==true;if(on)SetBaseline();StoreText("autocopy45.txt",new[]{on?"1":"0"});autoOn=on;}
+            try{bool on=autoBackup.IsChecked==true;if(on)SetBaseline();StoreText("autocopy45.txt",new[]{on?"1":"0"});autoOn=on;vaultNext=DateTime.MinValue;VaultStatus(on && Archive45.AtLimit(copyPaths));}
             catch(Exception ex){autoBackup.IsChecked=autoOn;Say(ex.Message,true);}
         };
         vaultSlot.SelectionChanged+=(s,e)=>CompareCopy();copies.SelectionChanged+=(s,e)=>CompareCopy();
         var detailCard=PanelCard(T("版本对比",21),Sub("当前游戏存档"),beforeCopy,Sub("所选备份"),afterCopy,deltaCopy,
-            Do("恢复到新槽位",RecoverCopy,true),autoBackup,Sub("修改器运行时每 10 秒检查存档更新。自动备份最多 30 份，满后保留历史并暂停新增。退出游戏后可恢复。"),
+            Do("恢复到新槽位",RecoverCopy,true),autoBackup,vaultCapacity,
             Do("打开备份文件夹",()=>{string p=Archive45.Library(catalog.Root);Directory.CreateDirectory(p);System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(p){UseShellExecute=true});}),vaultMessage);
         return Row("365,*",Editor.Card(panel),WrapCard(detailCard));
     }

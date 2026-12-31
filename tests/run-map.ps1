@@ -52,6 +52,7 @@ if($Interface){
 }
 Invoke-YsFixture MapChecks "$PSScriptRoot\MapChecks.cs" $options
 if($Interface){
+    Invoke-YsFixture FieldChecks "$PSScriptRoot\FieldChecks.cs" @($game,$isolated,$evidence)
     Invoke-YsFixture ProgressChecks "$PSScriptRoot\ProgressChecks.cs" @($game,$isolated,$evidence)
     Invoke-YsFixture CharacterTests "$src\CharacterTests.cs" @($game,"$evidence\hero.png","$evidence\weapons.png",$isolated)
 }

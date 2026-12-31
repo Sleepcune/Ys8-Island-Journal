@@ -171,7 +171,40 @@ namespace Ys8Gear {
         if(m!=IslandRoot() || Num(at)!=value || TrialFlag(450)!=1)return false;
         Write(change,change.After);return true;
     }
-    internal IslandSave ReadVoyage(bool overviewOnly=false){
+        byte[] FishRows(){return Read(engine+0x2ec588+0x54,30*24);}
+        void CopyFishCounts(IslandSave s){
+            var rows=FishRows();
+            foreach(var row in IslandData.Fish){
+                int n=row[0];
+                Buffer.BlockCopy(rows,n*24,s.Raw,0x40138+n*2,2);
+            }
+        }
+        internal static bool FishChanged(byte[] old,byte[] rows){
+            foreach(var row in IslandData.Fish){
+                int n=row[0];
+                if(BitConverter.ToUInt16(old,0x40138+n*2)!=BitConverter.ToUInt16(rows,n*24))return true;
+            }
+            return false;
+        }
+        // Sample only the visible collection page. No full map read while idle.
+        internal bool FieldChanged(IslandSave old,int mode,SurveyRegion region){
+            long m=IslandRoot();
+            if(old.Manager!=m || old.World!=engine || old.Actor!=leader || old.Get(544)!=TrialFlag(544))return true;
+            if((mode==0 || mode==2) && FishChanged(old.Raw,FishRows()))return true;
+            if(mode!=1 && mode!=2)return false;
+            foreach(var range in Ranges(m)){
+                int start=range.Offset,size=range.Length;
+                if(start==Exploration.Offset && mode==2 && region!=null && region.Count!=0){
+                    start=region.Start;size=region.End-start;
+                    if(start<range.Offset || size<=0 || start+size>range.Offset+range.Length)continue;
+                }else if(start!=0xc0b4 && (mode!=2 || (start!=IslandSave.Flag(3017) && start!=IslandSave.Flag(3701))))continue;
+                var bytes=Read(range.Address+(start-range.Offset),size);
+                for(int i=0;i<size;i++)if(bytes[i]!=old.Raw[start+i])return true;
+                if(range.Offset==Exploration.Offset || mode==1 && range.Offset==0xc0b4)break;
+            }
+            return false;
+        }
+        internal IslandSave ReadVoyage(bool overviewOnly=false){
         // Read-only journey view. Never include these new fields in IslandWrite.
         long m=IslandRoot();
         var s=new IslandSave(m,engine,leader,true,overviewOnly);
@@ -181,10 +214,7 @@ namespace Ys8Gear {
             Read(m+0x22f84,1600*36).CopyTo(s.Raw,0xc1b0);
             Read(m+0x5302c,39).CopyTo(s.Raw,0x3fb7c);
             Read(m+0x530bc,32*16).CopyTo(s.Raw,0x41c0c);
-            foreach(var row in IslandData.Fish){
-                int n=row[0];
-                Read(engine+0x2ec588+0x54+n*24,2).CopyTo(s.Raw,0x40138+n*2);
-            }
+            CopyFishCounts(s);
             for(int i=0;i<6;i++){
                 long actor=ActorAt(i);
                 long slots=actor==0?m+0x1e6e4+i*0x1dc:Pointer(actor+Equipment);

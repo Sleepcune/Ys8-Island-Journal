@@ -250,6 +250,10 @@ namespace Ys8Gear {
         void DrawRow(LogItem r){
             var col=new StackPanel();col.Children.Add(T(r.Name,15));col.Children.Add(Ink(r.Detail,12,"#51758A"));
             var state=Ink(r.State,14,r.Done?"#007A69":r.Rank<2 && page==2?"#AB5015":"#456887");
+            if(page==5 && r.Id>0){
+                body.Children.Add(Tile(Row("*,85,86",col,state,B("查钓点",()=>host.OpenFields(0,r.Id,
+                    new SaveChoice{InGame=Current=="@",PathName=Current=="@"?null:Current}))),10));return;
+            }
             if(page==10 && r.Id>0 && Stock.ById.ContainsKey(r.Id)){
                 body.Children.Add(Tile(Row("*,85,86",col,state,B("查背包",()=>host.JumpFromGap(r.Id))),10));return;
             }

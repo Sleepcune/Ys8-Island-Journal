@@ -12,6 +12,7 @@ using System.Windows.Threading;
 namespace Ys8Gear {
     internal static class Landing {
         internal static Spot ForPlace(Spot t,List<FloorFace> faces){
+            if(FieldLanding.Raw(t))throw new IOException("这是位置提示，请选择核对过的岸边或附近地面。");
             if(t.Trail!=null)return t.Trail.Approach(faces);
             if(t.Story!=null)return t.Story.Approach(faces);
             if(t.Type=="标记")return t;
@@ -178,7 +179,8 @@ namespace Ys8Gear {
             return m;
         }
         internal void ValidateRoute(Spot to){
-            if(to==null || !to.Valid)throw new IOException("目标坐标异常，请重新记录。");
+            RequireWrite();
+            if(to==null || FieldLanding.Raw(to) || !to.Valid)throw new IOException("目标坐标异常，请重新记录。");
             RequireBox(to);
             var area=catalog.Maps.Get(to.Map);
             if(!area.Regular)throw new IOException("该场景无法核对跨图编号，仍可在同图返回。");

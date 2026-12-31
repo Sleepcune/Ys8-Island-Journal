@@ -8,20 +8,20 @@ using System.Windows.Controls.Primitives;
 
 namespace Ys8Gear {
  internal sealed partial class Workshop {
-    static readonly string[] actions={"加速 / 原速","回血","回复 SP","补满 EX","解除异常","锁血","锁 SP","轻松收线","快捷面板","对话回看","试炼记胜 / Shift 记败","连续闪避","记录位置","返回标记","地图选点 / 跨图","空中再跳","自动完美闪避","自动格挡","一击秒杀","传送下一宝箱","停用战斗辅助","方案 1","方案 2","方案 3","方案 4"};
+    static readonly string[] actions={"加速 / 原速","回血","回复 SP","补满 EX","解除异常","锁血","锁 SP","轻松收线","快捷面板","对话回看","试炼记胜 / Shift 记败","连续闪避","记录位置","返回标记","地图选点 / 跨图","空中再跳","自动完美闪避","自动格挡","一击秒杀","传送下一宝箱","停用战斗辅助","方案 1","方案 2","方案 3","方案 4","返回上一步"};
     int capture=-1;
     int[] draftKeys;
-    readonly Button[] keyButtons=new Button[25];
-    bool PendingKeys{get{return draftKeys!=null && !draftKeys.SequenceEqual(Enumerable.Range(0,25).Select(BindingKeys.Code));}}
-    static string KeyLabel(int k){
-        return k==0?"未绑定":k==32?"空格":k==17?"Ctrl":k>=112?"F"+(k-111):k>=96?"Num "+(k-96):((char)k).ToString();
+    readonly Button[] keyButtons=new Button[BindingKeys.Count];
+    bool PendingKeys{get{return draftKeys!=null && !BindingKeys.Current(draftKeys);}}
+    void RefreshKeyDraft(){
+        draftKeys=BindingKeys.Snapshot();ShowKeys();
     }
     void ShowKeys(int index=-1){
         capture=index;
         for(int i=0;i<keyButtons.Length;i++){
             var b=keyButtons[i];
-            if(i>=21)b.ToolTip=plans[i-21].Name;
-            b.Content=i==index?"按下新键":KeyLabel(draftKeys[i]);
+            if(i>=21 && i<=24)b.ToolTip=plans[i-21].Name;
+            b.Content=i==index?"按下新键":BindingKeys.Label(draftKeys[i]);
             b.Background=Editor.ColorOf(i==index?"#D1F3EA":"#F3F8FB");b.BorderBrush=Editor.ColorOf(i==index?"#188F89":"#D4E3EB");
         }
     }
@@ -33,7 +33,7 @@ namespace Ys8Gear {
         int k=KeyInterop.VirtualKeyFromKey(key);
         if(k==162 || k==163)k=17;
         if(k==8 || k==46)k=0;
-        if(!(k==0 || k==32 || (k==17 && capture==0) || (k>=48 && k<=57) || (k>=65 && k<=90) || (k>=96 && k<=105) || (k>=112 && k<=123))){
+        if(!BindingKeys.Allowed(capture,k)){
             Say("可用字母、数字、小键盘、空格和 F1–F12。Ctrl 仅用于加速。",true);return;
         }
         int conflict=Array.IndexOf(draftKeys,k);
@@ -50,10 +50,10 @@ namespace Ys8Gear {
         BindingKeys.Reload(true);UpdateBindings();ShowKeys();if(planIndex>=0)FillPlan(planIndex,ReadPlan());SendAction(139);Say("快捷键已保存。");
     }
     FrameworkElement KeyPage(){
-        draftKeys=Enumerable.Range(0,25).Select(BindingKeys.Code).ToArray();
+        draftKeys=BindingKeys.Snapshot();
         var dock=new DockPanel();
-        var bar=Row("*,119,105,109",T("快捷键",23),B("恢复默认",()=>{draftKeys=BindingKeys.Factory();ShowKeys();}),
-            B("放弃更改",()=>{draftKeys=Enumerable.Range(0,25).Select(BindingKeys.Code).ToArray();ShowKeys();Say("");}),Do("保存",SaveKeys,true));
+        var bar=Row("*,138,119,105,109",T("快捷键",23),B("快捷面板布局",EditQuick),B("恢复默认",()=>{draftKeys=BindingKeys.Factory();ShowKeys();}),
+            B("放弃更改",()=>{RefreshKeyDraft();Say("");}),Do("保存",SaveKeys,true));
         var top=PanelCard(bar,Row("*,120,179",Sub("选择后按键   ·   Delete 清除   ·   Esc 取消"),ControllerOption(),Sub("按住 L3 + R3 打开面板")));
         top.Margin=new Thickness(0,0,0,14);DockPanel.SetDock(top,Dock.Top);dock.Children.Add(top);
         Func<string,int[],Border> section=(name,ids)=>{
@@ -64,8 +64,9 @@ namespace Ys8Gear {
             }
             return Editor.Card(list);
         };
-        dock.Children.Add(Row("*,*",section("战斗与恢复",new[]{1,2,3,4,5,6,18,11,16,17,20,21,22}),section("探索与面板",new[]{0,7,15,12,13,14,8,9,10,19,23,24})));
-        ShowKeys();PreviewKeyDown+=ListenKey;Deactivated+=(s,e)=>{if(capture>=0)ShowKeys();};return dock;
+        dock.Children.Add(Row("*,*",section("战斗与恢复",new[]{1,2,3,4,5,6,18,11,16,17,20,21,22}),section("探索与面板",new[]{0,7,15,12,13,14,8,9,10,19,23,24,25})));
+        keyArea=new Grid();keyArea.Children.Add(dock);
+            ShowKeys();PreviewKeyDown+=ListenKey;Deactivated+=(s,e)=>{if(capture>=0)ShowKeys();};return keyArea;
     }
  }
 }

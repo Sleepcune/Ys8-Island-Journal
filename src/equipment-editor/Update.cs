@@ -300,7 +300,7 @@ namespace Ys8Gear {
             using(var accept=EventWaitHandle.OpenExisting(key+"OK")){
                 if(!string.Equals(parent.MainModule.FileName,Path.Combine(old,Upgrade.Exe),StringComparison.OrdinalIgnoreCase) ||
                     !Upgrade.ReadKeys(old).SequenceEqual(Upgrade.ReadKeys(folder)) ||
-                    !Upgrade.ReadKeys(folder).SequenceEqual(Enumerable.Range(0,25).Select(BindingKeys.Code)))throw new IOException();
+                    !BindingKeys.Current(Upgrade.ReadKeys(folder)))throw new IOException();
                 versionLine.Text="配置已迁移，正在完成更新…";
                 ready.Set();
                 if(!await Task.Run(()=>accept.WaitOne(10000) && parent.WaitForExit(10000)))throw new IOException();

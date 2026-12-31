@@ -220,10 +220,17 @@ namespace Ys8Gear {
                     roadBounds=BoundsOf(Roads);
                     if(!userFramed){if(StartWide)FrameRegion();else Fit();}
                 }
+                FitFeature();
                 SheetPicker.ToolTip="浅青色标出本场景道路。定位与高度按实际地形核对。";
             }catch(Exception){
                 if(ticket!=request)return;
-                SheetPicker.SelectedIndex=SheetPicker.Items.Count-1;
+                // A failed background decode is not a user-requested layer change.
+                    // Retain the validated landing and return to the same mesh.
+                    arranging=true;
+                    try{SheetPicker.SelectedIndex=SheetPicker.Items.Count-1;}finally{arranging=false;}
+                    DropPaper(true);
+                    if(!userFramed)Fit();
+                    if(PaperReady!=null)PaperReady();
                 SheetPicker.ToolTip="当前底图不可用，已切回地形图。";
             }finally{
                 Decoder.Release();
@@ -231,7 +238,7 @@ namespace Ys8Gear {
             }
         }
         internal void FrameRegion(){
-            if(Sheet!=null && PaperImage!=null){userFramed=true;Frame(Sheet.X,Sheet.Y-Sheet.H,Sheet.W,Sheet.H);}
+            if(Sheet!=null && PaperImage!=null){followFeature=false;userFramed=true;Frame(Sheet.X,Sheet.Y-Sheet.H,Sheet.W,Sheet.H);}
         }
         internal void UpdateScale(){
             if(Sheet!=null && PaperImage==null)return;

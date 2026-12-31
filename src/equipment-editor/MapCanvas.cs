@@ -73,13 +73,13 @@ namespace Ys8Gear {
             return new Rect(x,y,Math.Max(3,X-x),Math.Max(3,Y-y));
         }
         internal void UnloadGround(){
-            DropPaper();Faces=new List<FloorFace>();Boxes=new Spot[0];userFramed=false;
+            Feature=null;Pool=null;DropPaper();Faces=new List<FloorFace>();Boxes=new Spot[0];userFramed=false;
         }
         internal Action ZoomOut;
         internal MapPanel(){
             ClipToBounds=true;Cursor=Cursors.Cross;Focusable=true;
             RenderOptions.SetBitmapScalingMode(this,BitmapScalingMode.LowQuality);
-            InitSheets();
+            InitSheets();SizeChanged+=(s,e)=>FitFeature();
             MouseWheel+=(s,e)=>{
                 if(e.Delta<0 && zoom<=1 && ZoomOut!=null)ZoomOut();
                 else ZoomAt(e.GetPosition(this),Math.Pow(1.30,e.Delta/120.0));
@@ -89,7 +89,7 @@ namespace Ys8Gear {
             MouseMove+=(s,e)=>{
                 var p=e.GetPosition(this);
                 if(IsMouseCaptured){
-                    userFramed=true;cx-=(p.X-pan.X)/Scale;cy+=(p.Y-pan.Y)/Scale;pan=p;InvalidateVisual();
+                    followFeature=false;userFramed=true;cx-=(p.X-pan.X)/Scale;cy+=(p.Y-pan.Y)/Scale;pan=p;InvalidateVisual();
                 }else if(Hover!=null){
                     var box=Hit(enabledBoxes,p,11);var marker=Hit(Marks,p,9);var story=Hit(StoryPins,p,13);var crystal=Hit(Crystals,p,10);
                     var at=World(p);
@@ -123,7 +123,7 @@ namespace Ys8Gear {
         internal Point ToPoint(double x,double y){return new Point(ActualWidth/2+(x-cx)*Scale,ActualHeight/2-(y-cy)*Scale);}
         internal Point World(Point p){return new Point(cx+(p.X-ActualWidth/2)/Scale,cy-(p.Y-ActualHeight/2)/Scale);}
         internal void ZoomAt(Point p,double step){
-            userFramed=true;var before=World(p);
+            followFeature=false;userFramed=true;var before=World(p);
             zoom=Math.Max(1,Math.Min(64,zoom*step));
             var after=World(p);
             cx+=before.X-after.X;cy+=before.Y-after.Y;
@@ -139,6 +139,7 @@ namespace Ys8Gear {
             w=width;h=height;cx=x+w/2;cy=y+h/2;zoom=1;UpdateScale();InvalidateVisual();
         }
         internal void Fit(){
+            followFeature=false;
             userFramed=false;
             Rect frame=ShowingPaper && Roads!=null?roadBounds:bounds;
             if(!frame.IsEmpty){
@@ -152,7 +153,7 @@ namespace Ys8Gear {
             if(p!=null)FocusPosition(p.X,p.Y);
         }
         internal void FocusPosition(double x,double y){
-            userFramed=true;cx=x;cy=y;zoom=Math.Max(zoom,Math.Min(32,Math.Max(1.7,Math.Max(w,h)/110)));
+            followFeature=false;userFramed=true;cx=x;cy=y;zoom=Math.Max(zoom,Math.Min(32,Math.Max(1.7,Math.Max(w,h)/110)));
             UpdateScale();InvalidateVisual();
         }
         internal void Center(){Reveal(Player);}
@@ -226,7 +227,7 @@ namespace Ys8Gear {
                 if(ground==null)ground=Rasterize(faces,bounds);
                 DrawImage(dc,ground,bounds.X,bounds.Bottom,bounds.Width,bounds.Height);
             }
-            DrawSurvey(dc);
+            DrawSurvey(dc);DrawFeature(dc);
             if(Goal!=null){
                 if(Player!=null)dc.DrawLine(Route,ToPoint(Player.X,Player.Y),ToPoint(Goal.X,Goal.Y));
                 var story=Goal.Story;
@@ -254,7 +255,7 @@ namespace Ys8Gear {
             foreach(var mark in Marks){
                 var p=ToPoint(mark.X,mark.Y);
                 dc.DrawLine(Outline,p,new Point(p.X,p.Y-8));
-                dc.DrawEllipse(Leaf,White,new Point(p.X,p.Y-6),5.5,5.5);
+                dc.DrawEllipse(mark.Tint==0?Leaf:FlagColors[mark.Tint],White,new Point(p.X,p.Y-6),mark.Star?7:5.5,mark.Star?7:5.5);
             }
             foreach(var pin in StoryPins){
                 var p=ToPoint(pin.X,pin.Y);

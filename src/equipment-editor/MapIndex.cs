@@ -74,7 +74,8 @@ namespace Ys8Gear {
                 return Header.Match(Strip(first+reader.ReadToEnd()));
             }
         }
-        internal AreaInfo Get(string map){
+        internal AreaInfo Get(string map){lock(loaded)return ReadArea(map);}
+        AreaInfo ReadArea(string map){
             if(!IsCode(map))throw new IOException("无法识别场景编号。");
             AreaInfo info;
             if(loaded.TryGetValue(map,out info))return info;

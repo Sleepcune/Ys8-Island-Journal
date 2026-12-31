@@ -39,7 +39,11 @@ namespace Ys8Gear {
     readonly TextBlock radar=T("读档后显示附近宝箱",14);
     readonly CheckBox chainMode=Check("连续寻宝");
     int waitingBox;
-    string huntingMap;
+    readonly HashSet<int> passedBoxes=new HashSet<int>();
+    volatile int huntSession;
+    bool seekingBox;
+    Button skipBox;
+    Spot routedChest;
     DateTime jumpAgain;
     static string Bearing(Spot p,Spot from){
         string[] directions={"→","↗","↑","↖","←","↙","↓","↘"};
@@ -55,8 +59,8 @@ namespace Ys8Gear {
         string line=at==null?"等待读档":options.Length==0?"本图暂无未开宝箱":"附近宝箱   ·   "+options.Length;
         if(line!=radar.Text)radar.Text=line;
         if(nextBox!=null){
-            nextBox.IsEnabled=options.Length!=0 && pending==null;
-            chainMode.IsEnabled=chainMode.IsChecked==true || nextBox.IsEnabled;
+            nextBox.IsEnabled=at!=null && pending==null && (options.Length!=0 || chainMode.IsChecked==true);
+            chainMode.IsEnabled=chainMode.IsChecked==true || at!=null;
         }
         for(int i=0;i<nearButtons.Length;i++){
             var button=nearButtons[i];if(button==null)continue;
@@ -69,36 +73,98 @@ namespace Ys8Gear {
             var label=Bearing(box,at)+"   "+box.Delta(at)+"   ·   "+Stock.ById[Spot.Rewards[box.Id][1]].Name;
             if(!Equals(button.Content,label))button.Content=label;
         }
-        if(at==null)return;
-        if(chainMode.IsChecked==true && (at.Map!=huntingMap || (waitingBox!=0 && !options.Any(b=>b.Id==waitingBox)))){
-            if(at.Map!=huntingMap)chainMode.IsChecked=false;
-            else {waitingBox=0;Say("宝箱已开，按下一箱继续。");}
+        RefreshHunt();
+    }
+    void RefreshHunt(){
+        if(waitingBox!=0 && Ready){
+            var old=Spot.Box(waitingBox);
+            if(old!=null && live.ChestOpened(old)){
+                waitingBox=0;Say("宝箱已开，可前往下一箱。");
+            }
+        }
+        if(skipBox!=null){
+            skipBox.IsEnabled=chainMode.IsChecked==true && pending==null && (waitingBox!=0 || passedBoxes.Count>0);
+            skipBox.Content=waitingBox!=0?"跳过":"重置";
+            skipBox.ToolTip=waitingBox!=0?"跳过这一箱，本轮不再推荐":"恢复本轮跳过的宝箱";
         }
     }
+    void SkipTreasure(){
+        if(pending!=null)throw new IOException("正在跨图，请稍后再试。");
+        if(waitingBox!=0){passedBoxes.Add(waitingBox);waitingBox=0;Say("本轮已跳过。按下一箱继续。");}
+        else{passedBoxes.Clear();Say("已恢复跳过的宝箱。");}
+        DisplayRadar();
+    }
     void BeginChain(){
-        try{var p=Here();huntingMap=p.Map;waitingBox=0;Say("每按一次去一箱，开箱后才可继续。方向以地图为准。");}
+        try{Here();waitingBox=0;passedBoxes.Clear();huntSession++;DisplayRadar();Say("先搜本图，再去已到访区域。每次只到一箱，请自行开箱。");}
         catch(Exception e){chainMode.IsChecked=false;Say(e.Message,true);}
     }
+    internal static Spot[] OtherTreasure(MapIndex index,IslandSurvey survey,Spot at,HashSet<int> skipped){
+        if(survey.Locked || survey.Here!=at.Map)return new Spot[0];
+        var here=index.Get(at.Map);
+        return Spot.Boxes.Where(b=>b.Id!=3759 && b.Map!=at.Map && survey.Visited.Contains(b.Map) &&
+                !survey.Open.Contains(b.Id) && !survey.Hidden.Contains(b.Id) && !skipped.Contains(b.Id))
+            .GroupBy(b=>b.Map).OrderByDescending(g=>index.Get(g.Key).Page==here.Page)
+            .ThenByDescending(g=>g.Count()).ThenBy(g=>g.Key,StringComparer.Ordinal)
+            .SelectMany(g=>g.OrderBy(b=>b.Id)).ToArray();
+    }
     void HuntNext(bool hotkey){
-        if(DateTime.UtcNow<jumpAgain)throw new IOException("请等落点稳定。");
+        if(DateTime.UtcNow<jumpAgain || seekingBox)throw new IOException("请等落点稳定。");
         var at=Here();
         if(pending!=null)throw new IOException("请先取消跨图目标。");
-        if(hotkey && chainMode.IsChecked!=true)throw new IOException("请先在地图传送页开启连续寻宝。");
-        if(chainMode.IsChecked==true && at.Map!=huntingMap){chainMode.IsChecked=false;throw new IOException("场景已变化，请重新开启连续寻宝。");}
-        if(waitingBox!=0 && !live.ChestOpened(Spot.Boxes.First(x=>x.Id==waitingBox)))throw new IOException("请先手动开箱，或取消连续寻宝。");
+        bool chain=chainMode.IsChecked==true;
+        if(hotkey && !chain)throw new IOException("请先在地图传送页开启连续寻宝。");
+        RefreshHunt();
+        if(waitingBox!=0)throw new IOException("请先手动开箱，也可在地图页跳过本箱。");
         var status=live.OpenChests();
-        var options=Nearby(at,Spot.Boxes.Where(b=>!status.Contains(b.Id) && b.Map==at.Map && live.BoxVisible(b)));
-        if(options.Length==0){chainMode.IsChecked=false;throw new IOException("当前场景没有可定位的未开宝箱。");}
-        var box=options[0];
-        if(hotkey && box.Id==3759)throw new IOException("机关石柱宝箱请在地图页手动确认。");
-        var mesh=region==at.Map && terrain.Faces.Count>0?terrain.Faces:Terrain.Load(catalog.Root,at.Map);
-        var dest=Landing.Near(box,mesh);
-        if(Here().Map!=at.Map || live.ChestOpened(box))throw new IOException("地图或宝箱状态发生变化。");
-        if(!TravelChecked(dest,true))return;
-        jumpAgain=DateTime.UtcNow.AddMilliseconds(1200);
-        if(chainMode.IsChecked==true)waitingBox=box.Id;
-        Notice(box.Name+"    ·    请手动开箱");
+        var options=Nearby(at,Spot.Boxes.Where(b=>!status.Contains(b.Id) && !passedBoxes.Contains(b.Id) && b.Map==at.Map && live.BoxVisible(b)));
+        if(options.Length>0){
+            var mesh=region==at.Map && terrain.Faces.Count>0?terrain.Faces:surfaces.Get(at.Map);
+            foreach(var box in options.OrderBy(b=>b.Id==3759)){
+                if(box.Id==3759 && (hotkey || chain))continue;
+                Spot dest;
+                try{dest=Landing.Near(box,mesh);}catch(IOException){continue;}
+                if(Here().Map!=at.Map || live.ChestOpened(box))throw new IOException("地图或宝箱状态发生变化。");
+                if(at.Distance(dest)>.18 || Math.Abs(at.Z-dest.Z)>.23){
+                    if(!TravelChecked(dest,true))return;
+                }
+                jumpAgain=DateTime.UtcNow.AddMilliseconds(1200);
+                if(chain){waitingBox=box.Id;RefreshHunt();}
+                Notice(box.Name+"    ·    请手动开箱");
+                return;
+            }
+        }
+        if(!chain)throw new IOException("本图暂无可定位宝箱。勾选连续寻宝可前往其他已到访区域。");
+        FindOtherTreasure(at);
     }
+    async void FindOtherTreasure(Spot at){
+        int session=huntSession;var game=live;seekingBox=true;var last=DateTime.UtcNow.AddSeconds(6);
+        try{
+            Say("正在查找已到访区域的下一箱…");
+            var index=await LoadSurveyIndex();
+            if(session!=huntSession || game!=live || !Ready || pending!=null)return;
+            var survey=live.ReadIsland(index);
+            if(survey.Locked)throw new IOException("剧情期间无法跨图，已保留连续寻宝。");
+            var options=OtherTreasure(index,survey,at,passedBoxes);
+            var result=await System.Threading.Tasks.Task.Run(()=>{
+                foreach(var group in options.GroupBy(b=>b.Map)){
+                    if(session!=huntSession || DateTime.UtcNow>=last)break;
+                    try{
+                        var mesh=surfaces.Get(group.Key);
+                        foreach(var box in group)try{return Landing.Near(box,mesh);}catch(IOException){}
+                    }catch(IOException){}
+                }
+                return null;
+            });
+            if(session!=huntSession || game!=live || !Ready || pending!=null)return;
+            if(result==null)throw new IOException("到访区域暂无可自动定位的宝箱。机关石柱需手动确认，跳过的宝箱可重置。");
+            var now=Here();
+            if(now.Map!=at.Map || now.Distance(at)>3 || DateTime.UtcNow>=last)
+                throw new IOException("位置已变化或等待过久，请重新按下一箱。");
+            if(TravelChecked(result,false))routedChest=result;
+        }catch(Exception error){Notice(error.Message,true);}
+        finally{seekingBox=false;RefreshSkip();}
+    }
+    void RefreshSkip(){if(skipBox!=null)skipBox.IsEnabled=chainMode.IsChecked==true && pending==null && (waitingBox!=0 || passedBoxes.Count>0);}
     void JumpFromGap(int id){
         SelectPage(0);groups.SelectedIndex=holding.SelectedIndex=0;search.Text=id.ToString();
         goods.SelectedIndex=Array.FindIndex(filtered,x=>x.Id==id);

@@ -59,7 +59,7 @@ namespace Ys8Gear {
             foreach(var f in IslandData.Fish){
                 int n=f[0];string key=n<25?"FISH_"+(n-1).ToString("D3"):"FISH_BIG_FISH"+(n-26).ToString("D2");
                 var row=fish[key];int count=BitConverter.ToUInt16(s.Raw,0x40138+n*2);
-                list.Add(new LogItem(row[1],row[3].Replace("\\n"," "),count>0?"钓获 "+count:"未钓获",count>0));
+                list.Add(new LogItem(row[1],row[3].Replace("\\n"," "),count>0?"钓获 "+count:"未钓获",count>0,n<25?n:n-1));
             }
         }else if(page==6){
             var names=Rows(root,"item").Where(x=>x.Length>=2).ToLookup(x=>x[0],x=>x[1]);

@@ -33,6 +33,7 @@ namespace Ys8Gear {
             return pages;
         }
         void ShowIsland(bool world){
+            if(ObserveOnly){ViewOnly(world?5:16);return;}
             if(FileOnly){ShowFiles(world);return;}
             if(desk==null)return;
             desk.Visibility=world?Visibility.Visible:Visibility.Collapsed;
@@ -129,10 +130,10 @@ namespace Ys8Gear {
                 foreach(var t in new[]{heading,scale,readout,selection,detailTitle,stats,counts,caption,items,summary,help})SingleLine(t);
                 scale.HorizontalAlignment=HorizontalAlignment.Center;
                 var back=B("‹  全岛",Back);back.Padding=new Thickness(4,0,4,0);
-                var home=B(host.FileOnly?"进度副本":"当前场景",()=>host.ShowIsland(false));
-                home.ToolTip=host.FileOnly?"返回进度副本":"切换到跟随角色的地图。可记录位置、返回标记和连续寻宝。";
+                var home=B(host.ObserveOnly?"收集导航":host.FileOnly?"进度副本":"当前场景",()=>host.ShowIsland(false));
+                home.ToolTip=host.ObserveOnly?"查看钓区、素材、标记与探索路线":host.FileOnly?"返回进度副本":"切换到跟随角色的地图。可记录位置、返回标记和连续寻宝。";
                 markKeys.FontSize=13;markKeys.Visibility=Visibility.Collapsed;
-                if(!host.FileOnly){
+                if(!host.FileOnly && !host.ObserveOnly){
                     markKeys.SetBinding(CheckBox.IsCheckedProperty,new System.Windows.Data.Binding("IsChecked"){
                         Source=host.travelKeys,Mode=System.Windows.Data.BindingMode.TwoWay});
                     markKeys.SetBinding(ToolTipProperty,new System.Windows.Data.Binding("Content"){Source=host.travelKeys});
@@ -140,7 +141,7 @@ namespace Ys8Gear {
                 directHome=host.TravelSwitch();directArea=host.TravelSwitch();
                 directHome.Visibility=directArea.Visibility=Visibility.Collapsed;
                 header=Row("*,108,112,98",heading,directHome,markKeys,home);
-                top=Row("78,*,108,98",back,detailTitle,directArea,B(host.FileOnly?"进度副本":"当前场景",()=>host.ShowIsland(false)));
+                top=Row("78,*,108,98",back,detailTitle,directArea,B(host.ObserveOnly?"收集导航":host.FileOnly?"进度副本":"当前场景",()=>host.ShowIsland(false)));
                 var heads=new Grid();heads.Children.Add(header);heads.Children.Add(top);
                 MapDock(map,heads,Dock.Top,9);
                 locate=B("定位",Locate);locate.ToolTip="回到角色或所选存档的场景";
@@ -201,9 +202,9 @@ namespace Ys8Gear {
                 filter.ToolTip="未开宝箱按奖励逐个列出。「已访未开」仅列到访过、当前条件已符合的未开箱。";
                 filter.SelectionChanged+=(s,e)=>{if(!binding)FindRooms();};
                 MapDock(list,query,Dock.Top,8);
-                var explore=B("探索进度",OpenExploration);
+                var explore=B(host.ObserveOnly?"探索路线":"探索进度",OpenExploration);
                 explore.FontSize=13;explore.Height=29;explore.Padding=new Thickness(5,0,5,0);
-                explore.ToolTip="打开所选存档的进度副本页。不会创建或改动正式槽位。";
+                explore.ToolTip=host.ObserveOnly?"查看探索计划":"打开所选存档的进度副本页。不会创建或改动正式槽位。";
                 MapDock(list,Row("*,86",summary,explore),Dock.Top,6);
                 foreach(var box in new[]{rooms,sites}){
                     box.ItemContainerStyle=(Style)host.Resources["GoodsRow"];
@@ -269,7 +270,7 @@ namespace Ys8Gear {
                 get{
                     var slot=sources.SelectedItem as SaveChoice;
                     return slot!=null && slot.InGame && survey!=null && survey.Live && host.Ready &&
-                        session==host.live && !host.FileOnly && !awaitingPosition;
+                        session==host.live && !host.FileOnly && !host.ObserveOnly && !awaitingPosition;
                 }
             }
             internal void RefreshBookmarks(){
@@ -352,6 +353,7 @@ namespace Ys8Gear {
                     if(loadTicket!=ticket)return;
                     index=map;island.Zones=index.Zones;island.Marks=host.bookmarks.ToArray();
                     LoadSources(true);
+                    var next=afterIndex;afterIndex=null;if(next!=null)next();
                     var page=await image;
                     if(loadTicket!=ticket)return;
                     island.Image=page;imageUnavailable=page==null;
@@ -431,8 +433,8 @@ namespace Ys8Gear {
                     SaveChoice source=null;
                     if(pinnedSource && old!=null && !old.InGame){
                         source=old.Snapshot!=null?previewSlot:entries.FirstOrDefault(s=>!s.InGame && s.Snapshot==null && s.PathName==old.PathName);
-                        if(source==null && old.PathName!=null){
-                            source=new SaveChoice{Label="原档不可用 · 仅浏览",PathName=old.PathName};
+                        if(source==null){
+                            source=new SaveChoice{Label=old.PathName==null?"仅浏览地图":"原档不可用 · 仅浏览",PathName=old.PathName};
                             entries.Add(source);sources.Items.Refresh();
                         }
                     }
@@ -500,6 +502,7 @@ namespace Ys8Gear {
                 return survey==null?r.Boxes.Length+" 个宝箱":"宝箱 "+r.Boxes.Count(IsOpen)+"/"+r.Boxes.Length;
             }
             void OpenExploration(){
+                if(host.ObserveOnly){host.OpenFields(2,0,sources.SelectedItem as SaveChoice);return;}
                 var source=sources.SelectedItem as SaveChoice;
                 ProgressDesk edit=host.offlineDraft;
                 if(host.FileOnly)host.ShowFiles(false);
@@ -632,7 +635,22 @@ namespace Ys8Gear {
                 if(chosen!=null){island.Selected=chosen;island.InvalidateVisual();}
                 FindRooms();
             }
-            internal async void Inspect(IslandRoom room,Spot focus,MapSheet prefer=null){
+            Action afterIndex;
+            internal void FieldView(SaveChoice slot,Spot pin,Spot dest,FishingWater water,SurveyLeg region){
+                if(index==null){afterIndex=()=>FieldView(slot,pin,dest,water,region);Initialize();return;}
+                pinnedSource=slot!=null && !slot.InGame;requestedSlot=slot;
+                if(pinnedSource && slot.PathName==null){
+                    binding=true;
+                    sources.ItemsSource=new[]{slot};sources.SelectedItem=slot;binding=false;
+                    ReadSource();
+                }else LoadSources(true);
+                if(region!=null){InspectGaps(region.Zone);return;}
+                IslandRoom room;
+                if(pin==null || !index.Rooms.TryGetValue(pin.Map,out room)){host.Say("当前区域没有全岛图定位。");return;}
+                Choose(room,null,true);
+                Inspect(room,pin.Id>0?pin:dest,null,pin,water);
+            }
+            internal async void Inspect(IslandRoom room,Spot focus,MapSheet prefer=null,Spot fieldPin=null,FishingWater water=null){
                 if(room==null)return;
                 int ticket=++version;chosen=island.Selected=room;requested=focus;
                 loading=true;SetDetail(true);detailTitle.Text=room.Name;detailTitle.ToolTip=room.Area.Code;
@@ -645,7 +663,7 @@ namespace Ys8Gear {
                 sites.ItemsSource=null;binding=false;
                 counts.Text="正在读取 "+room.Area.Title;items.Text="";
                 try{
-                    var mesh=await Task.Run(()=>Terrain.Load(root,room.Area.Code));
+                    var mesh=await Task.Run(()=>host.surfaces.Get(room.Area.Code));
                     if(ticket!=version)return;
                     ground.Faces=mesh;
                     if(survey!=null && survey.Live && session==host.live && host.Ready && survey.Here==room.Area.Code){
@@ -655,7 +673,9 @@ namespace Ys8Gear {
                     loading=false;BuildPins();
                     ground.Fit();ground.OfferSheets(root,room.Area,focus,prefer);
                     if(focus!=null)SelectPin(focus);
+                    else if(fieldPin!=null)Clear("附近地形无法自动确认，请手动选点。");
                     else Clear(mesh.Count==0?"暂时无法核对此处的地形。":"点击地面选点，或选择下方的地点。");
+                    if(fieldPin!=null)ground.FrameField(fieldPin,ground.Goal,water);
                 }catch(Exception ex){
                     if(ticket==version){loading=false;Clear("地图读取失败。"+ex.Message);counts.Text="地形不可用";host.Say(ex.Message,true);}
                 }
@@ -773,7 +793,7 @@ namespace Ys8Gear {
                     if(map!=null && map!=chosen.Area.Code){
                         if(!index.Rooms.TryGetValue(map,out dest) || !dest.Area.Regular || dest.Zone!=chosen.Zone)
                             throw new IOException("请先在场景列表中选择对应地图。");
-                        mesh=await Task.Run(()=>Terrain.Load(root,map));
+                        mesh=await Task.Run(()=>host.surfaces.Get(map));
                         if(id!=version || sheet!=ground.Sheet)return;
                     }
                     double z=ground.Player!=null?ground.Player.Z:0;
@@ -801,8 +821,9 @@ namespace Ys8Gear {
                 if(survey!=null && survey.Live && !IsCurrent)why="等待角色定位";
                 if(host.pending!=null)why="已有跨图目标";
                 bool far=survey!=null && p.Map!=survey.Here;
+                if(host.ObserveOnly)why="只读游览";
                 go.IsEnabled=why.Length==0;
-                go.Content=go.IsEnabled?(far && !host.DirectMode?"设为跨图目标":"传送到此"):why=="离线预览"?"仅预览":why.StartsWith("追击")?"剧情限制":why=="缺少到访记录"?"未到访":"暂停传送";
+                go.Content=host.ObserveOnly?"只读":go.IsEnabled?(far && !host.DirectMode?"设为跨图目标":"传送到此"):why=="离线预览"?"仅预览":why.StartsWith("追击")?"剧情限制":why=="缺少到访记录"?"未到访":"暂停传送";
                 string state=why.Length>0?why:far?(host.DirectMode?"自动跨图 · 无需手动选水晶":"跨图需蓝色水晶 · "+BindingKeys.Name(14)):"同图可传送";
                 string pos=string.Format("{0}   ·   X {1:0.0}    Y {2:0.0}",p.Map,p.X,p.Y);
                 hint.Text=pos+"\n"+state+(level.Items.Count>1?"  ·  请确认楼层":"");
@@ -810,7 +831,7 @@ namespace Ys8Gear {
                 if(p.Story!=null)hint.Text=state+"\n靠近落点可能触发剧情，请先存档。";
             }
             internal void Travel(){
-                if(!go.IsEnabled || loading || !detail || busy)return;
+                if(host.ObserveOnly || !go.IsEnabled || loading || !detail || busy)return;
                 busy=true;
                 try{
                     var goal=ground.Goal;

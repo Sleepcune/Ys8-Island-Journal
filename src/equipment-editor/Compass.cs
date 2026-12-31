@@ -57,12 +57,13 @@ namespace Ys8Gear {
     readonly Button activeLink=Editor.ActionButton("辅助状态",false);
     readonly List<int> pins=new List<int>{0,5,8};
     readonly Setup[] plans=Setup.Defaults();
-    readonly bool[] heldExtra=new bool[6];
+    readonly bool[] heldExtra=new bool[BindingKeys.Count-19];
     Dashboard lastDash;
     bool meshEvicted;
     DateTime releaseMesh=DateTime.MaxValue;
     string Preferences{get{return Path.Combine(catalog.Root,@"Ys8-ModProject\equipment");}}
     void StoreText(string name,string[] lines){
+            if(ObserveOnly)throw new IOException("只读游览不会保存配置。");
         Directory.CreateDirectory(Preferences);
         string dest=Path.Combine(Preferences,name),tmp=dest+Guid.NewGuid().ToString("N")+".tmp";
         try{
@@ -115,7 +116,7 @@ namespace Ys8Gear {
         }catch(Exception){Say("无法加载偏好，暂用默认配置。",true);}
         for(int i=0;i<names.Length;i++){
             int id=i;if(id==10)continue;
-            string[] descriptions={"查询持有量、生成道具与修改数量","保存装备搭配与切换套装","闪避、格挡、跳跃和掉落","地图、宝箱、图鉴与设施","常用地点与宝箱导航","全岛选点、标记、宝箱与跨图传送","队友、等级、属性与技能","穿戴装备和特殊效果","难度、成就、进度副本与任务","单场练习和首领连战","","编辑键位与手柄提示","保存方案、查看已开启功能","存档备份与恢复","同时使用多种冒险能力","检查版本、迁移键位与导出报告"};
+            string[] descriptions={"查询持有量、生成道具与修改数量","保存装备搭配与切换套装","闪避、格挡、跳跃和掉落","地图、宝箱、图鉴与设施","常用地点与宝箱导航","全岛选点、标记、宝箱与跨图传送","队友、等级、属性与技能","穿戴装备和特殊效果","难度、成就、进度副本与任务","单场练习和首领连战","","编辑键位与手柄提示","保存方案、查看已开启功能","存档备份与恢复","同时使用多种冒险能力","检查版本、迁移键位与导出报告","查缺、钓点、采集与掉落、路线、标记和魔物"};
             navButtons[id].ToolTip=descriptions[id]+"\n右键固定到首页或移除";
             navButtons[id].PreviewMouseRightButtonUp+=(s,e)=>{e.Handled=true;Pin(id);};
         }
@@ -181,7 +182,7 @@ namespace Ys8Gear {
         "补全 地图 设施 村落 图鉴","地标 传送点","全岛 大地图 地图缩放 雷达 宝箱 连续寻宝 跨图 标记 F11",
         "等级 经验值 人物 攻击 防御 属性 技能 熟练度 学会","武器 生成 效果 吸血 抗毒 饰品 装备",
         "噩梦 难度 成就 变更 名声","五门 Boss 首领 试炼 练习 连战 计时","锁血 锁SP 经验 倍率 加速 秒杀 回血 钓鱼 收线 继续游戏",
-        "按键 改键 热键","开启 关闭 停用 方案 配置 预设","备份 存档 恢复 还原 对比","能力锁 冒险具 爬藤 攀绳 发光 夜光石 二段跳 槽位 自动恢复","版本 跳过版本 恢复提醒 更新说明 启动提醒 自动检查 一键更新 自动下载 检查更新 问题诊断 反馈 报告 配置迁移 导入 键位 许可 GitHub"};
+        "按键 改键 热键","开启 关闭 停用 方案 配置 预设","备份 存档 恢复 还原 对比","能力锁 冒险具 爬藤 攀绳 发光 夜光石 二段跳 槽位 自动恢复","版本 跳过版本 恢复提醒 更新说明 启动提醒 自动检查 一键更新 自动下载 检查更新 问题诊断 反馈 报告 配置迁移 导入 键位 许可 GitHub","钓鱼 图鉴 鱼王 岸边 素材 来源 采集 魔物 掉落 路线 收藏 分组 标记 弱点 浮窗"};
     void FindCommands(){
         string q=lookup.Text.Trim();
         var list=new List<Shortcut>();
@@ -234,8 +235,8 @@ namespace Ys8Gear {
         if(poll.Interval.TotalMilliseconds!=interval)poll.Interval=TimeSpan.FromMilliseconds(interval);
         if((quickOn.IsChecked==true || ExtraBound) && !idle && !quickTimer.IsEnabled){ResetExtraKeys();quickTimer.Start();}
         if((idle || (quickOn.IsChecked!=true && !ExtraBound)) && quick==null && quickTimer.IsEnabled)quickTimer.Stop();
-        if(tabIndex!=5 && DateTime.UtcNow>=releaseMesh && pending==null && chainMode.IsChecked!=true){
-            terrain.UnloadGround();if(desk!=null)desk.Release();releaseMesh=DateTime.MaxValue;meshEvicted=true;
+        if(tabIndex!=16 && tabIndex!=5 && DateTime.UtcNow>=releaseMesh && pending==null && chainMode.IsChecked!=true){
+            terrain.UnloadGround();if(desk!=null)desk.Release();if(fields!=null)fields.Release();surfaces.Clear();releaseMesh=DateTime.MaxValue;meshEvicted=true;
         }
         CheckVaultClock();
     }
@@ -359,15 +360,16 @@ namespace Ys8Gear {
             StopCombat();throw new IOException("方案未完整应用。"+ex.Message+" "+planFeedback.Text);
         }
     }
-    bool ExtraBound{get{for(int i=19;i<25;i++)if(BindingKeys.Code(i)!=0)return true;return false;}}
-    void ResetExtraKeys(){for(int i=0;i<6;i++)heldExtra[i]=BindingKeys.Held(19+i);}
+    bool ExtraBound{get{for(int i=19;i<BindingKeys.Count;i++)if(BindingKeys.Code(i)!=0)return true;return false;}}
+    void ResetExtraKeys(){for(int i=0;i<heldExtra.Length;i++)heldExtra[i]=BindingKeys.Held(19+i);}
     void CheckExtraKeys(){
-        for(int i=0;i<6;i++){
+        for(int i=0;i<heldExtra.Length;i++){
             bool down=BindingKeys.Held(i+19),pressed=down && !heldExtra[i];heldExtra[i]=down;
             if(!pressed || !Ready || !live.InFront() || Down(16) || Down(17) || Down(18) || Down(91) || Down(92))continue;
             try{
                 if(i==0){Mount(5);HuntNext(true);}
                 else if(i==1)StopCombat();
+                else if(i==6){Mount(5);GoBack();}
                 else ApplySetup(plans[i-2]);
             }catch(Exception e){Notice(e.Message,true);}
         }

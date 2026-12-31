@@ -97,8 +97,9 @@ namespace Ys8Gear
         Button Do(string label,Action action,bool primary=false){
             return B(label,()=>{try{action();}catch(Exception ex){Say(ex.Message,true);}},primary);
         }
-        internal Workshop(Catalog cat,int start=0,bool runCore=false,bool offline=false){
+        internal Workshop(Catalog cat,int start=0,bool runCore=false,bool offline=false,bool observe=false){
             catalog=cat;
+            surfaces=new SurfaceCache(map=>Terrain.Load(cat.Root,map));
             MinWidth=650;MinHeight=445;WindowStartupLocation=WindowStartupLocation.CenterScreen;
             FontFamily=new FontFamily("Segoe UI, Microsoft YaHei UI, Microsoft YaHei");FontSize=15;
             TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
@@ -106,6 +107,8 @@ namespace Ys8Gear
             Foreground=Editor.ColorOf("#174662");UseLayoutRounding=true;
             using(var style=typeof(Editor).Assembly.GetManifestResourceStream("Fields.xaml"))
                 Resources=(ResourceDictionary)System.Windows.Markup.XamlReader.Load(style);
+            ObserveOnly=observe;
+            if(observe){BuildReader(start);return;}
             if(offline){BuildOffline();return;}
             BuildHub(start);
             if(runCore)InitStandby();
@@ -129,14 +132,14 @@ namespace Ys8Gear
                 }
                 if(!e.Cancel && !EndCore())e.Cancel=true;
             };
-            Closed+=(o,e)=>{poll.Stop();motion.Stop();Release();FinishHub();if(live!=null)live.Dispose();};
+            Closed+=(o,e)=>{huntSession++;poll.Stop();motion.Stop();Release();EndWatcher();if(fields!=null)fields.Suspend();FinishHub();if(live!=null)live.Dispose();};
         }
         void Observe(){
             try{
                 if(BindingKeys.Reload())UpdateBindings();
                 BackgroundStep();
                 if(live!=null && !live.Alive){
-                    GameEndedTools();air.IsChecked=evade.IsChecked=parry.IsChecked=false;
+                    chainMode.IsChecked=false;huntSession++;EndWatcher();GameEndedTools();air.IsChecked=evade.IsChecked=parry.IsChecked=false;
                     if(pending!=null)CancelRoute();ClearTrip();live.Dispose();live=null;boost=null;boostText.Text="";dropState.Text="独立掉落";
                     StopMotion();extraBar.IsChecked=false;Reload();ShowLook();
                 }
@@ -154,6 +157,7 @@ namespace Ys8Gear
                 TickTools();
                 if(tabIndex==3 && online && ((!Ready && source!=null) || (Ready && (source==null || change))))RefreshSource();
                 if(tabIndex==5 && WindowState!=WindowState.Minimized)RefreshTravel();
+                if(tabIndex==16 && fields!=null && WindowState!=WindowState.Minimized)fields.Poll();
                 if(tabIndex==4 && WindowState!=WindowState.Minimized){
                     if(change || haveMarks!=Ready)ReadMarks();
                     else if(Ready && DateTime.UtcNow>=nextGuidePoll)ReadMarks(true);
@@ -215,7 +219,8 @@ namespace Ys8Gear
             allSupplies=Do("补满村落素材、食材和钓饵",Supplies);
             undoStock=Do("撤销上次操作",Undo);
             undoStock.ToolTip="撤销上次背包或换装操作";
-            var controls=Stack(stockMeta,detail,stockTotal,gauge,stockInfo,
+            var originButton=Do("查来源",()=>{if(priorStock>0)OpenFields(1,priorStock);});originButton.Height=29;originButton.FontSize=13;
+            var controls=Stack(Row("*,80",stockMeta,originButton),detail,stockTotal,gauge,stockInfo,
                 Row("*,105,74",amount,setCount,appendCount),increments);
             var batch=Stack(T("批量补充",18),Row("*,*",fillHeld,fillAll),allSupplies,undoStock);
             var right=new Grid();

@@ -14,6 +14,7 @@ namespace Ys8Gear {
     Window quick;
     bool quickHeld,transient;
     void InitQuick(){
+            ReadQuick();
         LoadPad();
         quickOn.Checked+=(s,e)=>quickTimer.Start();
         quickOn.Unchecked+=(s,e)=>{if(!ExtraBound)quickTimer.Stop();if(quick!=null)quick.Close();};
@@ -98,12 +99,11 @@ namespace Ys8Gear {
                 }));
             }catch(Exception ex){message.Text=ex.Message;}
         };
-        string[] names={"记录位置","返回标记","地图传送","实时背包","地点速传","人物与技能","成就与旅程","海岛试炼","战斗辅助"};
-        string[] marks={"\uE718","\uE72B","\uE909","\uE719","\uE707","\uE77B","\uE9D9","\uE7C1","\uE945"};
-        Action[] actions={ ()=>travel(CapturePlace),()=>travel(ReturnMark),()=>jumpTo(()=>SelectPage(5)),
-            ()=>jumpTo(()=>SelectPage(0)),()=>jumpTo(()=>SelectPage(4)),()=>jumpTo(()=>SelectPage(6)),
-            ()=>jumpTo(OpenJourney),()=>jumpTo(OpenTrials),()=>jumpTo(()=>SelectPage(2)) };
-        int selected=0;
+        var commandIds=(int[])quickOrder.Clone();
+            var names=commandIds.Select(n=>QuickGrid.Labels[n]).ToArray();
+            var marks=commandIds.Select(n=>QuickGrid.Icons[n]).ToArray();
+            var actions=commandIds.Select(n=>(Action)(()=>QuickAction(n,travel,jumpTo))).ToArray();
+            int selected=0;
         var items=new Button[names.Length];
         var icons=new TextBlock[items.Length];
         var labels=new TextBlock[items.Length];
@@ -127,7 +127,7 @@ namespace Ys8Gear {
             label.FontWeight=FontWeights.SemiBold;
             b.Content=Row("22,*",icon,label);b.Height=56;b.Margin=new Thickness(4);
             b.HorizontalContentAlignment=HorizontalAlignment.Center;
-            b.ToolTip=new[]{"在当前地图保存一个标记","选择最近的同地图标记","打开可缩放的地图","查看道具和持有量","按地点或宝箱查找","查看队员、属性和技能","查看成就线索与旅程进度","单场练习和连战","配置闪避、格挡和掉落"}[id];
+            b.ToolTip=QuickGrid.Tip(commandIds[id]);
             b.GotKeyboardFocus+=(s,e)=>select(id);
             b.Focusable=false;
             System.Windows.Automation.AutomationProperties.SetName(b,names[id]);

@@ -16,7 +16,7 @@ namespace Ys8Gear {
         ProgressDesk offlineDraft;
         bool FileOnly{get{return fileViews!=null;}}
         void BuildOffline(){
-            Title="伊苏 VIII   ·   离线试算   R55";base.Icon=Scene.Emblem();
+            Title="伊苏 VIII   ·   离线试算   R56";base.Icon=Scene.Emblem();
             Width=Math.Min(1016,SystemParameters.WorkArea.Width-24);
             Height=Math.Min(780,SystemParameters.WorkArea.Height-24);
             Background=new LinearGradientBrush(Editor.ColorOf(tintA[0]).Color,Editor.ColorOf(tintB[0]).Color,35);

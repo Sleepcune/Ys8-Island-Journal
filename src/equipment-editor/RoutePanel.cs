@@ -70,7 +70,7 @@ namespace Ys8Gear {
         void CancelRoute(){
             EndDirect();
             if(client!=null && client.Armed && client.Alive)client.ResetRoute();
-            pending=null;client=null;departure=null;landCheck=false;isReturn=false;
+            routedChest=null;pending=null;client=null;departure=null;landCheck=false;isReturn=false;
             lastCountdown=-1;RouteStatus("");SetRouteClock();TripActions();
         }
         void StopRoute(){
@@ -146,12 +146,14 @@ namespace Ys8Gear {
             if(here==null || here.Map!=pending.Map)return;
             if(here.Distance(pending)>4 || Math.Abs(here.Z-pending.Z)>3)return;
             var prev=departure;var target=pending;bool back=isReturn,direct=automatic!=null;
+            bool hunting=routedChest==target && chainMode.IsChecked==true;
             CancelRoute();RememberTrip(prev,back);
+            if(hunting){waitingBox=target.Id;jumpAgain=DateTime.UtcNow.AddMilliseconds(1200);RefreshSkip();}
             if(tabIndex==5){
                 if(desk!=null && desk.Visibility==Visibility.Visible)desk.Observe(true);
                 else RefreshTravel();
             }
-            Notice("已到达"+Destination(target)+(direct?"。":"，水晶已还原。"));
+            Notice(hunting?"已到箱旁，请手动开箱或在地图页跳过。":"已到达"+Destination(target)+(direct?"。":"，水晶已还原。"));
         }
         void RouteTick(){
             bool a=BindingKeys.Held(12),b=BindingKeys.Held(13),key=BindingKeys.Held(14);
@@ -199,7 +201,7 @@ namespace Ys8Gear {
             }catch(Exception ex){Notice(ex.Message,true);}
         }
         List<FloorFace> ChartFor(string code){
-            return region==code && terrain.Faces.Count>0?terrain.Faces:Terrain.Load(catalog.Root,code);
+            return region==code && terrain.Faces.Count>0?terrain.Faces:surfaces.Get(code);
         }
         void GoSpot(Spot t){
             if(t==null)throw new IOException("请先选择目的地。");

@@ -13,7 +13,7 @@ namespace Ys8Gear {
     float SingleAt(long p){return BitConverter.ToSingle(Read(p,4),0);}
     void Transient(long addr,byte[] data){
         IntPtr n;
-        if(!WriteProcessMemory(handle,new IntPtr(addr),data,new IntPtr(data.Length),out n) || n.ToInt64()!=data.Length)
+        if(!StoreMemory(new IntPtr(addr),data,new IntPtr(data.Length),out n) || n.ToInt64()!=data.Length)
             throw new IOException("动作状态写入失败。");
     }
     internal bool ActionStep(bool dodge,bool block,bool jump){

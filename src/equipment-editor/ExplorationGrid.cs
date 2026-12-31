@@ -23,10 +23,12 @@ namespace Ys8Gear {
         readonly SurveyCell[] cells;
         internal readonly int Layers;
         internal int Count{get{return cells.Length;}}
+        internal readonly int Start,End; // exclusive end in the save bitmap
         internal int Left,Bottom;
         internal bool Located;
         internal SurveyRegion(string page,int id,int width,int layers,SurveyCell[] values){
             Page=Title=page;PageId=id;pitch=width;Layers=layers;cells=values;
+            if(cells.Length!=0){Start=cells.Min(c=>c.Bit)>>3;End=(cells.Max(c=>c.Bit)>>3)+pitch*3+1;}
         }
         // The map-range table has world coordinates. Round outward to 25-unit
         // cells. If local metadata disagrees, omit the overlay, never guess.

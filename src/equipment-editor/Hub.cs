@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.IO;
 using System.Windows;
@@ -9,11 +10,11 @@ using System.Runtime.InteropServices;
 
 namespace Ys8Gear {
  internal sealed partial class Workshop {
-    const string HubTitle="伊苏 VIII 修改器  ·  R55";
+    const string HubTitle="伊苏 VIII 修改器  ·  R56";
     const int Navigate=0x8000+431;
-    static readonly string[] names={"实时背包","换装方案","战斗辅助","探索与村落","地点速传","地图传送","人物与技能","装备属性","难度与成就","海岛试炼","冒险总览","快捷键","方案与开关","存档时光机","冒险能力","更新与诊断"};
-    static readonly string[] routes={"--workshop","--sets","--assist","--island","--places","--map","--character","--equipment","--journey","--trials","--home","--keys","--plans","--vault","--adventure","--support"};
-    static readonly string[] glyphs={"\uE7B8","\uE8B7","\uE945","\uE81D","\uE707","\uE909","\uE77B","\uE90F","\uE8D7","\uE734","\uE80F","\uE765","\uE9E9","\uE81C","\uE81E","\uE895"};
+    static readonly string[] names={"实时背包","换装方案","战斗辅助","探索与村落","地点速传","地图传送","人物与技能","装备属性","难度与成就","海岛试炼","冒险总览","快捷键","方案与开关","存档时光机","冒险能力","更新与诊断","收集导航"};
+    static readonly string[] routes={"--workshop","--sets","--assist","--island","--places","--map","--character","--equipment","--journey","--trials","--home","--keys","--plans","--vault","--adventure","--support","--fields"};
+    static readonly string[] glyphs={"\uE7B8","\uE8B7","\uE945","\uE81D","\uE707","\uE909","\uE77B","\uE90F","\uE8D7","\uE734","\uE80F","\uE765","\uE9E9","\uE81C","\uE81E","\uE895","\uE8B2"};
     readonly Button[] navButtons=new Button[names.Length];
     readonly Grid[] slots=new Grid[names.Length];
 
@@ -88,7 +89,7 @@ namespace Ys8Gear {
             if(Math.Abs(zoom.ScaleX-factor)>.00001)zoom.ScaleX=zoom.ScaleY=factor;
             panel.Width=Math.Max(panel.MinWidth,Math.Floor((w-1)/factor));
             panel.Height=Math.Max(panel.MinHeight,Math.Floor((h-1)/factor));
-            double buttonHeight=panel.Height<730?25:28;
+            double buttonHeight=panel.Height<735?23:26;
             foreach(var b in navButtons)if(b!=null && b.Height!=buttonHeight)b.Height=buttonHeight;
         };
         outer.ScrollChanged+=(s,e)=>{if(e.OriginalSource==outer)fit();};
@@ -101,11 +102,12 @@ namespace Ys8Gear {
         state.Margin=new Thickness(14,1,0,9);state.FontSize=13;state.Foreground=Editor.ColorOf("#087870");rail.Children.Add(state);
         AddGroup(rail,"",10,12);
         AddGroup(rail,"队伍",6,7,1,0);
-        AddGroup(rail,"行动",14,2,9,5,4);
+        AddGroup(rail,"行动",14,2,9,5,16,4);
         AddGroup(rail,"旅程",8,3,13,11,15);
         var column=new DockPanel();
-        var bottom=Stack(Do("搜索     Ctrl + K",ToggleFinder),Do("对话回看",OpenJournal));foreach(FrameworkElement child in bottom.Children){child.Height=31;child.Margin=new Thickness(0,4,0,0);}
-        bottom.Margin=new Thickness(0,2,0,1);DockPanel.SetDock(bottom,Dock.Bottom);
+        var bottom=Stack(Do("搜索     Ctrl + K",ToggleFinder),Row("*,*",Do("对话回看",OpenJournal),Do("只读游览",SwitchView)));foreach(FrameworkElement child in bottom.Children){child.Height=31;child.Margin=new Thickness(0,4,0,0);}
+        foreach(var tail in ((Grid)bottom.Children[1]).Children.OfType<Button>()){tail.FontSize=13;tail.Padding=new Thickness(1);tail.Height=31;}
+            bottom.Margin=new Thickness(0,2,0,1);DockPanel.SetDock(bottom,Dock.Bottom);
         column.Children.Add(bottom);column.Children.Add(new ScrollViewer{Content=rail,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
         var bar=Editor.Card(column);bar.Width=185;bar.Padding=new Thickness(12);bar.Margin=new Thickness(0,0,14,0);
         DockPanel.SetDock(bar,Dock.Left);panel.Children.Add(bar);
@@ -136,6 +138,7 @@ namespace Ys8Gear {
             case 5:slots[n].Children.Add(NavigationPage());return;
             case 12:slots[n].Children.Add(PlanPage());return;
             case 15:slots[n].Children.Add(MaintenancePage());return;
+            case 16:slots[n].Children.Add(FieldPage());return;
             case 14:slots[n].Children.Add(AdventurePage());return;
             case 13:slots[n].Children.Add(VaultPage());return;
         }
@@ -152,9 +155,11 @@ namespace Ys8Gear {
         slots[n].Children.Add(view);
     }
     void SelectPage(int n){
+            if(ObserveOnly){ViewOnly(n);return;}
         try{
             layoutSheet.Visibility=Visibility.Collapsed;HideOffer();finder.Visibility=Visibility.Collapsed;
-            if(n!=5 && tabIndex==5)releaseMesh=DateTime.UtcNow.AddSeconds(40);
+            if(n!=16 && fields!=null)fields.Suspend();
+                if(n!=5 && n!=16 && (tabIndex==5 || tabIndex==16))releaseMesh=DateTime.UtcNow.AddSeconds(40);
             bool resume=n==8 && journey!=null && tabIndex!=8;
             if(capture>=0)ShowKeys();
             Mount(n);
@@ -171,6 +176,7 @@ namespace Ys8Gear {
             if(n==13)RefreshVault();
             if(n==14)PaintTools();
             if(n==15)RefreshTransfer();
+                if(n==16)fields.Resume();
             if(resume)journey.Resume();
             if(n==5){if(desk!=null && desk.Visibility==Visibility.Visible)desk.Resume();RefreshTravel();}
             else if(n==4)ReadMarks();
