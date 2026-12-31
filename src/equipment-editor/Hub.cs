@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 
 namespace Ys8Gear {
  internal sealed partial class Workshop {
-    const string HubTitle="伊苏 VIII 修改器  ·  R51";
+    const string HubTitle="伊苏 VIII 修改器  ·  R54";
     const int Navigate=0x8000+431;
     static readonly string[] names={"实时背包","换装方案","战斗辅助","探索与村落","地点速传","地图传送","人物与技能","装备属性","难度与成就","海岛试炼","冒险总览","快捷键","方案与开关","存档时光机","冒险能力","更新与诊断"};
     static readonly string[] routes={"--workshop","--sets","--assist","--island","--places","--map","--character","--equipment","--journey","--trials","--home","--keys","--plans","--vault","--adventure","--support"};
@@ -55,7 +55,7 @@ namespace Ys8Gear {
     }
     void AddGroup(StackPanel rail,string category,params int[] ids){
         var label=T(category,12);
-        label.Margin=new Thickness(14,7,0,3);label.Foreground=Editor.ColorOf("#527587");
+        label.Margin=new Thickness(14,6,0,3);label.Foreground=Editor.ColorOf("#527587");
         if(category.Length>0)rail.Children.Add(label);
         foreach(int index in ids){
             int k=index;
@@ -73,7 +73,7 @@ namespace Ys8Gear {
     void BuildHub(int start){
         Title=HubTitle;base.Icon=Scene.Emblem();
         Width=Math.Min(1180,SystemParameters.WorkArea.Width-20);Height=Math.Min(802,SystemParameters.WorkArea.Height-18);
-        Background=new LinearGradientBrush(Color.FromRgb(193,230,234),Color.FromRgb(227,232,246),36);
+        Background=new LinearGradientBrush(Editor.ColorOf(tintA[0]).Color,Editor.ColorOf(tintB[0]).Color,36);
         var panel=new DockPanel{Margin=new Thickness(14),MinWidth=1080,MinHeight=704};
         var zoom=new ScaleTransform();panel.LayoutTransform=zoom;
         var outer=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto};
@@ -88,14 +88,14 @@ namespace Ys8Gear {
             if(Math.Abs(zoom.ScaleX-factor)>.00001)zoom.ScaleX=zoom.ScaleY=factor;
             panel.Width=Math.Max(panel.MinWidth,Math.Floor((w-1)/factor));
             panel.Height=Math.Max(panel.MinHeight,Math.Floor((h-1)/factor));
-            double buttonHeight=panel.Height<730?26:28;
+            double buttonHeight=panel.Height<730?25:28;
             foreach(var b in navButtons)if(b!=null && b.Height!=buttonHeight)b.Height=buttonHeight;
         };
         outer.ScrollChanged+=(s,e)=>{if(e.OriginalSource==outer)fit();};
         outer.SizeChanged+=(s,e)=>fit();
         Content=outer;
         var rail=new StackPanel();
-        var brand=T("伊苏 VIII",20);brand.FontWeight=FontWeights.Bold;
+        var brand=T("伊苏 VIII",20);brand.FontWeight=FontWeights.SemiBold;
         var mark=Row("35,*",new Image{Source=Scene.Emblem(),Width=35,Height=35},brand);
         mark.Margin=new Thickness(10,6,0,6);rail.Children.Add(mark);
         state.Margin=new Thickness(14,1,0,9);state.FontSize=13;state.Foreground=Editor.ColorOf("#087870");rail.Children.Add(state);
@@ -110,7 +110,7 @@ namespace Ys8Gear {
         var bar=Editor.Card(column);bar.Width=185;bar.Padding=new Thickness(12);bar.Margin=new Thickness(0,0,14,0);
         DockPanel.SetDock(bar,Dock.Left);panel.Children.Add(bar);
         var main=new DockPanel();
-        statusBar=new DockPanel();statusBar.Children.Add(note);var footer=statusBar;note.Margin=new Thickness(6,5,0,0);note.MinHeight=30;
+        statusBar=new DockPanel();statusBar.Children.Add(note);var footer=statusBar;note.Margin=new Thickness(6,5,0,0);note.MinHeight=23;
         
         DockPanel.SetDock(footer,Dock.Bottom);main.Children.Add(footer);
         main.Children.Add(pages);panel.Children.Add(main);
@@ -118,7 +118,7 @@ namespace Ys8Gear {
             slots[i]=new Grid{Visibility=Visibility.Collapsed};
             pages.Children.Add(slots[i]);
         }
-        InitCompass();LoadTools();ReadBookmarks();
+        InitCompass();LoadTools();ReadBookmarks();SetupRoute();
         slots[10].Children.Add(DashboardPage());
         if(theme!=0)ApplyTint(theme,false);
         pages.Children.Add(finder);
@@ -133,7 +133,7 @@ namespace Ys8Gear {
             case 2:slots[n].Children.Add(SupportPage());return;
             case 3:slots[n].Children.Add(SavePage());return;
             case 4:slots[n].Children.Add(GuidePage());return;
-            case 5:slots[n].Children.Add(TravelPage());return;
+            case 5:slots[n].Children.Add(NavigationPage());return;
             case 12:slots[n].Children.Add(PlanPage());return;
             case 15:slots[n].Children.Add(MaintenancePage());return;
             case 14:slots[n].Children.Add(AdventurePage());return;
@@ -164,7 +164,7 @@ namespace Ys8Gear {
                 var button=navButtons[i];
                 button.Background=active?Editor.ColorOf(accents[theme]):Brushes.Transparent;
                 button.BorderBrush=Brushes.Transparent;
-                button.Foreground=active?Brushes.White:Editor.ColorOf("#214D67");
+                button.Foreground=active?Brushes.White:Editor.ColorOf("#294B59");
             }
             Say("");
             if(n==10 || n==12){RefreshConsole();ShowActive();if(n==10)UpdateBanner();}
@@ -172,7 +172,7 @@ namespace Ys8Gear {
             if(n==14)PaintTools();
             if(n==15)RefreshTransfer();
             if(resume)journey.Resume();
-            if(n==5)RefreshTravel();
+            if(n==5){if(desk!=null && desk.Visibility==Visibility.Visible)desk.Resume();RefreshTravel();}
             else if(n==4)ReadMarks();
             else if(n==3)RefreshSource();
             else if(n==0)Reload();

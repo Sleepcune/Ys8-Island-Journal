@@ -14,7 +14,9 @@ namespace Ys8Gear
         internal readonly string Name,Group;
         internal Stock(int id,string name,string group,int limit){Id=id;Name=name;Group=group;Limit=limit;}
         internal string Label {get{return Id.ToString("000")+"    "+Name;}}
-        internal bool Special {get{return Group=="贵重品" || Group=="冒险具" || Id==580;}}
+        internal bool Incense {get{return Id==580;}}
+        internal bool Special {get{return Group=="贵重品" || Group=="冒险具" || Incense;}}
+        internal int Minimum(int held){return Incense && held>0?0:1;}
         static readonly Dictionary<int,string> words=new Dictionary<int,string>{
             {300,"兽骨 轻盈骨头"},
             {301,"兽骨 坚固骨头"},
@@ -176,17 +178,28 @@ namespace Ys8Gear
             var bytes=Read(Bag()+0x20f34,972*2);
             return Stock.ById.Keys.ToDictionary(i=>i,i=>(int)BitConverter.ToInt16(bytes,2*i));
         }
-        internal Dictionary<int,int> StockView(out HashSet<int> blocked){
-            const int offset=0x22c92-0x20f34;
+        const int StockFlags=0x22c92-0x20f34;
+        internal byte[] StockFrame(){
             long m=Bag();
-            var bytes=Read(m+0x20f34,offset+243);
+            var bytes=Read(m+0x20f34,StockFlags+243);
             if(m!=Bag())throw new IOException("正在切换场景。");
+            return bytes;
+        }
+        internal static bool SameStock(byte[] a,byte[] b){
+            if(a==null || b==null || a.Length!=StockFlags+243 || b.Length!=a.Length)return false;
+            // The bytes between amounts and ownership contain unrelated live state.
+            for(int j=0;j<972*2;j++)if(a[j]!=b[j])return false;
+            for(int j=StockFlags;j<a.Length;j++)if(a[j]!=b[j])return false;
+            return true;
+        }
+        internal static Dictionary<int,int> StockView(byte[] bytes,out HashSet<int> blocked){
             blocked=new HashSet<int>();
             var seen=new Dictionary<int,int>(Stock.ById.Count);
+            if(bytes==null)return seen;
             foreach(int i in Stock.ById.Keys){
                 int n=BitConverter.ToInt16(bytes,2*i);
                 seen.Add(i,n);
-                if(n<0 || n>999 || (n>0 && (bytes[offset+i/4]&(1<<(2*(i%4))))==0))blocked.Add(i);
+                if(n<0 || n>999 || (n>0 && !HasMark(bytes[StockFlags+i/4],i)))blocked.Add(i);
             }
             return seen;
         }
@@ -198,7 +211,8 @@ namespace Ys8Gear
             var plan=new List<Change>();
             long m=Bag();
             int was=seen[s.Id];
-            if(count<1 || count>s.Limit || (s.Special && count<was))throw new IOException("请核对数量，特殊物品只能增加。");
+            if(count<s.Minimum(was) || count>s.Limit)throw new IOException("请核对物品数量。");
+            if(s.Special && !s.Incense && count<was)throw new IOException("贵重品和冒险具只能增加。");
             CheckHeld(m,s.Id,was);
             Supply(m,plan,s.Id,count,was);
             Transaction(m,plan,false);

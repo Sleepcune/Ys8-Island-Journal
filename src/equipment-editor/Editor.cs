@@ -60,16 +60,17 @@ namespace Ys8Gear
             return new TextBlock {Text=text,FontSize=size,TextWrapping=TextWrapping.Wrap,
                 FontFamily=size>=20?headingFace:bodyFace,
                 FontWeight=size>=17?FontWeights.Bold:FontWeights.Normal,
-                Foreground=ColorOf(size>=17?"#183D51":"#34546A"),VerticalAlignment=VerticalAlignment.Center};
+                Foreground=ColorOf(size>=17?"#173941":"#334F5C"),VerticalAlignment=VerticalAlignment.Center};
         }
         internal static Button ActionButton(string label,bool primary)
         {
             var b=new Button {Content=label,Height=37,Padding=new Thickness(15,0,15,0),
-                Background=ColorOf(primary?"#096F79":"#F4F9FC"),Foreground=ColorOf(primary?"#FFFFFF":"#20495E"),
-                BorderBrush=ColorOf(primary?"#096F79":"#CADFE7"),Cursor=System.Windows.Input.Cursors.Hand};
+                Background=ColorOf(primary?"#086A68":"#F4F8F8"),Foreground=ColorOf(primary?"#FFFFFF":"#224D57"),
+                BorderBrush=ColorOf(primary?"#086A68":"#D7E3E4"),Cursor=System.Windows.Input.Cursors.Hand};
             if(sharedTemplate==null){
             var chrome=new FrameworkElementFactory(typeof(Border));
-            chrome.SetValue(Border.CornerRadiusProperty,new CornerRadius(9));
+            chrome.Name="Chrome";
+            chrome.SetValue(Border.CornerRadiusProperty,new CornerRadius(7));
             chrome.SetValue(Border.BorderThicknessProperty,new Thickness(1));
             chrome.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Button.BackgroundProperty));
             chrome.SetValue(Border.BorderBrushProperty,new TemplateBindingExtension(Button.BorderBrushProperty));
@@ -79,22 +80,30 @@ namespace Ys8Gear
             content.SetValue(ContentPresenter.MarginProperty,new TemplateBindingExtension(Button.PaddingProperty));
             chrome.AppendChild(content);
             sharedTemplate=new ControlTemplate(typeof(Button)){VisualTree=chrome};
+            // All buttons share these visual states. Do not add six mouse and
+            // enabled-state handlers to each instance, including off-screen rows.
+            var hover=new Trigger{Property=UIElement.IsMouseOverProperty,Value=true};
+            hover.Setters.Add(new Setter(Border.BorderBrushProperty,ColorOf("#77A9A8"),"Chrome"));
+            sharedTemplate.Triggers.Add(hover);
+            var focus=new Trigger{Property=UIElement.IsKeyboardFocusWithinProperty,Value=true};
+            focus.Setters.Add(new Setter(Border.BorderBrushProperty,ColorOf("#218A9A"),"Chrome"));
+            sharedTemplate.Triggers.Add(focus);
+            var down=new Trigger{Property=System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty,Value=true};
+            down.Setters.Add(new Setter(UIElement.OpacityProperty,.73,"Chrome"));
+            sharedTemplate.Triggers.Add(down);
+            var disabled=new Trigger{Property=UIElement.IsEnabledProperty,Value=false};
+            disabled.Setters.Add(new Setter(UIElement.OpacityProperty,.63,"Chrome"));
+            sharedTemplate.Triggers.Add(disabled);
             }
             b.Template=sharedTemplate;
             b.FontFamily=bodyFace;b.FontWeight=primary?FontWeights.SemiBold:FontWeights.Normal;
             ToolTipService.SetInitialShowDelay(b,380);
-            b.MouseEnter+=(s,e)=>b.Opacity=b.IsEnabled?0.89:0.62;
-            b.PreviewMouseLeftButtonDown+=(s,e)=>{if(b.IsEnabled)b.Opacity=.73;};
-            b.PreviewMouseLeftButtonUp+=(s,e)=>b.Opacity=b.IsEnabled?(b.IsMouseOver?.89:1):.62;
-            b.LostMouseCapture+=(s,e)=>b.Opacity=b.IsEnabled?(b.IsMouseOver?.89:1):.62;
-            b.MouseLeave+=(s,e)=>b.Opacity=b.IsEnabled?1:0.62;
-            b.IsEnabledChanged+=(s,e)=>b.Opacity=b.IsEnabled?1:0.62;
             return b;
         }
         internal static Border Card(UIElement content)
         {
             return new Border {Child=content,Background=ColorOf("#E9FFFFFF"),BorderBrush=Brushes.White,
-                BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(18),Padding=new Thickness(20)};
+                BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(13),Padding=new Thickness(20)};
         }
         static void DockChild(DockPanel panel,FrameworkElement child,Dock side,int bottom)
         {
@@ -503,11 +512,12 @@ namespace Ys8Gear
         [STAThread]
         public static void Main(string[] args)
         {
+            bool offline=args.Length==1 && args[0]=="--offline";
             bool quick=args.Length==1 && args[0]=="--quick";
             int route=Workshop.Route(args.Length==1?args[0]:"--home");
             const string title="伊苏 VIII 修改器";
             bool first;
-            using(var single=new Mutex(true,@"Local\Ys8WorkshopR51",out first))
+            using(var single=new Mutex(true,offline?null:@"Local\Ys8WorkshopR54",out first))
             {
                 if(!first){if(!quick)Workshop.Forward(route);return;}
                 try
@@ -518,9 +528,11 @@ namespace Ys8Gear
                     if(Environment.GetEnvironmentVariable("YS8_WORKSHOP_GPU")!="1")
                         System.Windows.Media.RenderOptions.ProcessRenderMode=System.Windows.Interop.RenderMode.SoftwareOnly;
                     var app=new Application();
-                    KeyTransfer.Start();
+                    if(!offline)KeyTransfer.Start();
                     var source=new Catalog(root);
-                    if(quick){
+                    if(offline){
+                        app.Run(new Workshop(source,8,false,true));
+                    }else if(quick){
                         var w=new Workshop(source){ShowActivated=false,ShowInTaskbar=false,WindowState=WindowState.Minimized};
                         w.Loaded+=(o,e)=>w.Dispatcher.BeginInvoke(new Action(w.QuickStart));
                         app.Run(w);

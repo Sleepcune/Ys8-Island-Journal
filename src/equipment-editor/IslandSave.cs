@@ -37,7 +37,15 @@ namespace Ys8Gear
         }
         internal IslandSave(string folder){
             Folder=folder;
-            Raw=File.ReadAllBytes(Path.Combine(folder,"savedata.dat"));
+            using(var stream=File.OpenRead(Path.Combine(folder,"savedata.dat"))){
+                if(stream.Length!=819200)throw new IOException("存档长度与当前游戏版本不符。");
+                using(var input=new BinaryReader(stream))Raw=input.ReadBytes(819200);
+            }
+            Verify(Raw,false);
+        }
+        // A memory-only snapshot cannot be used as a source slot.
+        internal IslandSave(byte[] buffer){
+            Raw=(byte[])buffer.Clone();
             Verify(Raw,false);
         }
         static void Give(byte[] b,int id,int amount){
@@ -50,9 +58,9 @@ namespace Ys8Gear
         }
         internal int FishCount{get{return IslandData.Fish.Count(f=>BitConverter.ToUInt16(Raw,0x40138+2*f[0])>0);}}
         internal int ChestCount{get{return IslandData.Chests.Count(c=>c[0]<3700 && (Get(c[0])&0x200000)!=0);}}
-        internal int Regions{get{return Enumerable.Range(0,308).Count(i=>(Raw[0x3fb7c+i/8]&(1<<(i%8)))!=0);}}
+        internal int Regions{get{return Enumerable.Range(0,Exploration.Count).Count(i=>(Raw[Exploration.Seals+i/8]&(1<<(i%8)))!=0);}}
         // Open flags and map annotations are separate. Only use empty annotation slots.
-        static void AddChestIcons(byte[] b){
+        internal static void AddChestIcons(byte[] b,HashSet<int> only=null){
             var free=new Queue<int>();
             var known=new List<int>();
             for(int i=0;i<1600;i++){
@@ -62,6 +70,7 @@ namespace Ys8Gear
                 else if(kind==0 && Enumerable.Range(a,36).All(j=>b[j]==0))free.Enqueue(a);
             }
             foreach(var m in IslandData.ChestMarks){
+                if(only!=null && !only.Contains(m[0]))continue;
                 if(m[3]<0 || m[4]<0 || known.Any(a=>BitConverter.ToInt32(b,a+12)==m[3] &&
                     Math.Abs((long)BitConverter.ToInt32(b,a+4)-m[1])<=1 && Math.Abs((long)BitConverter.ToInt32(b,a+8)-m[2])<=1))continue;
                 if(free.Count==0)throw new IOException("地图图标空间不足，请保留原档。");
@@ -73,6 +82,24 @@ namespace Ys8Gear
                 known.Add(dest);
             }
         }
+        internal static void MarkChest(byte[] b,int[] c,bool reward){
+            int mark=BitConverter.ToInt32(b,Flag(c[0]));
+            if((mark&0x200000)!=0)return;
+            if(mark!=0 && ((mark&1023)!=c[1] || (mark>>20)!=0x400))
+                throw new IOException("宝箱记录不匹配，编号 "+c[0]+"。");
+            int qty=mark==0?c[2]:(mark>>10)&1023;
+            if(qty<=0 || qty>999)throw new IOException("宝箱数量异常。");
+            if(reward)Give(b,c[1],qty);
+            BitConverter.GetBytes(0x40300000|c[1]).CopyTo(b,Flag(c[0]));
+        }
+        internal static void Catch(byte[] b,int[] f){
+            int n=f[0],at=0x40138+2*n;
+            if(BitConverter.ToUInt16(b,at)!=0)return;
+            BitConverter.GetBytes((ushort)1).CopyTo(b,at);
+            BitConverter.GetBytes((ushort)f[1]).CopyTo(b,0x402f8+n*8);
+            BitConverter.GetBytes((ushort)f[2]).CopyTo(b,0x409f8+n*2);
+            b[0xc0b4+f[3]/4]|=(byte)(1<<(2*(f[3]%4)));
+        }
         internal byte[] Build(bool map,bool chest,bool extra,bool fish,bool supplies,Dictionary<int,int> camp){
             // The second half is a separate retry snapshot. Preserve it byte for byte.
             byte[] b=(byte[])Raw.Clone();
@@ -83,29 +110,14 @@ namespace Ys8Gear
             }
             if(supplies)foreach(var s in IslandData.Goods.Where(x=>x.Group=="村落素材" || x.Group=="食材" || x.Id==628))
                 Give(b,s.Id,s.Limit);
-            if(map){
-                for(int i=0;i<308;i++)b[0x3fb7c+i/8]|=(byte)(1<<(i%8));
-                for(int i=0;i<0x20f80;i++)b[0x1a2b4+i]=255;
-            }
+            if(map)Exploration.Fill(b);
             if(chest || extra)foreach(var c in IslandData.Chests){
                 if(!(c[0]<3700?chest:extra))continue;
-                int mark=Get(c[0]);
-                if((mark&0x200000)!=0)continue;
-                if(mark!=0 && ((mark&1023)!=c[1] || (mark>>20)!=0x400))
-                    throw new IOException("宝箱记录不匹配，编号 "+c[0]+"。");
-                int qty=mark==0?c[2]:(mark>>10)&1023;
-                if(qty<=0 || qty>999)throw new IOException("宝箱数量异常。");
-                Give(b,c[1],qty);
-                BitConverter.GetBytes(0x40300000|c[1]).CopyTo(b,Flag(c[0]));
+                MarkChest(b,c,true);
             }
             if(chest)AddChestIcons(b);
             if(fish)foreach(var f in IslandData.Fish){
-                int n=f[0],at=0x40138+2*n;
-                if(BitConverter.ToUInt16(b,at)!=0)continue;
-                BitConverter.GetBytes((ushort)1).CopyTo(b,at);
-                BitConverter.GetBytes((ushort)f[1]).CopyTo(b,0x402f8+n*8);
-                BitConverter.GetBytes((ushort)f[2]).CopyTo(b,0x409f8+n*2);
-                b[0xc0b4+f[3]/4]|=(byte)(1<<(2*(f[3]%4)));
+                Catch(b,f);
             }
             if(Raw.SequenceEqual(b))throw new IOException("所选数据没有变化。");
             if(Manager!=0)return b;

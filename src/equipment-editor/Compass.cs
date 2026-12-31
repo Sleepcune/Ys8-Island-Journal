@@ -70,8 +70,8 @@ namespace Ys8Gear {
             if(File.Exists(dest))File.Replace(tmp,dest,null);else File.Move(tmp,dest);
         }finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
-    readonly string[] accents={"#0D727B","#22785F","#96513F"};
-    readonly string[] tintA={"#C1E6EA","#C2E9DB","#FFDECC"},tintB={"#E3E8F6","#E5F1E4","#E9E1F3"};
+    readonly string[] accents={"#116D6B","#22785F","#96513F"};
+    readonly string[] tintA={"#DCEDEB","#D9EFE4","#F8E6DA"},tintB={"#E9EDF3","#ECF2E9","#F1ECF4"};
     int theme;
     Grid panorama;
     void ApplyTint(int n,bool persist){
@@ -115,12 +115,12 @@ namespace Ys8Gear {
         }catch(Exception){Say("无法加载偏好，暂用默认配置。",true);}
         for(int i=0;i<names.Length;i++){
             int id=i;if(id==10)continue;
-            string[] descriptions={"查询持有量、生成道具与修改数量","保存装备搭配与切换套装","闪避、格挡、跳跃和掉落","地图、宝箱、图鉴与设施","常用地点与宝箱导航","地图选点、楼层和标记","队友、等级、属性与技能","穿戴装备和特殊效果","难度、成就与旅程记录","单场练习和首领连战","","编辑键位与手柄提示","保存方案、查看已开启功能","存档备份与恢复","同时使用多种冒险能力","检查版本、迁移键位与导出报告"};
+            string[] descriptions={"查询持有量、生成道具与修改数量","保存装备搭配与切换套装","闪避、格挡、跳跃和掉落","地图、宝箱、图鉴与设施","常用地点与宝箱导航","全岛选点、标记、宝箱与跨图传送","队友、等级、属性与技能","穿戴装备和特殊效果","难度、成就、进度副本与任务","单场练习和首领连战","","编辑键位与手柄提示","保存方案、查看已开启功能","存档备份与恢复","同时使用多种冒险能力","检查版本、迁移键位与导出报告"};
             navButtons[id].ToolTip=descriptions[id]+"\n右键固定到首页或移除";
             navButtons[id].PreviewMouseRightButtonUp+=(s,e)=>{e.Handled=true;Pin(id);};
         }
         var dock=new DockPanel();
-        var top=Row("*,80",WithHint(lookup,"搜索功能、道具名或编号"),B("关闭",ToggleFinder));
+        var top=Row("*,80",WithHint(lookup,"搜索功能、道具、标记、地点或编号"),B("关闭",ToggleFinder));
         DockPanel.SetDock(top,Dock.Top);top.Margin=new Thickness(0,0,0,10);dock.Children.Add(top);
         var tip=Sub("Enter 打开    ·    Esc 关闭    ·    右键侧栏可固定到首页");
         DockPanel.SetDock(tip,Dock.Bottom);tip.Margin=new Thickness(0,10,0,0);dock.Children.Add(tip);
@@ -166,19 +166,19 @@ namespace Ys8Gear {
     FrameworkElement PinStrip(){
         ShowPins();activeLink.Height=32;activeLink.FontSize=14;activeLink.Click+=(s,e)=>SelectPage(12);
         var edit=Do("布局",EditHome);edit.ToolTip="显示、隐藏或重排功能卡与常用入口";edit.Height=32;edit.FontSize=14;
-        var strip=Row("61,*,76,116",Sub("★  常用"),pinsRow,edit,activeLink);strip.Margin=new Thickness(5,0,0,10);return strip;
+        var strip=Row("61,*,76,116",Sub("常用"),pinsRow,edit,activeLink);strip.Margin=new Thickness(5,0,0,10);return strip;
     }
     void ToggleFinder(){
         if(finder.Visibility==Visibility.Visible){finder.Visibility=Visibility.Collapsed;navButtons[tabIndex].Focus();return;}
         finder.Visibility=Visibility.Visible;lookup.Clear();FindCommands();lookup.Focus();
     }
     sealed class Shortcut {
-        internal string Caption;internal int Page,Item,Part;
+        internal string Caption;internal int Page,Item,Part;internal Spot Place;
         public override string ToString(){return Caption;}
     }
     static readonly string[] terms={
         "物品 生成 素材 添加 料理 果实","换装 保存穿戴","移动速度 自动格挡 闪避 跳跃 掉落 EXTRA 冲刺 回看 记录 对话",
-        "补全 地图 设施 村落 图鉴","地标 传送点","雷达 宝箱 连续寻宝 跨图 标记 F11",
+        "补全 地图 设施 村落 图鉴","地标 传送点","全岛 大地图 地图缩放 雷达 宝箱 连续寻宝 跨图 标记 F11",
         "等级 经验值 人物 攻击 防御 属性 技能 熟练度 学会","武器 生成 效果 吸血 抗毒 饰品 装备",
         "噩梦 难度 成就 变更 名声","五门 Boss 首领 试炼 练习 连战 计时","锁血 锁SP 经验 倍率 加速 秒杀 回血 钓鱼 收线 继续游戏",
         "按键 改键 热键","开启 关闭 停用 方案 配置 预设","备份 存档 恢复 还原 对比","能力锁 冒险具 爬藤 攀绳 发光 夜光石 二段跳 槽位 自动恢复","版本 跳过版本 恢复提醒 更新说明 启动提醒 自动检查 一键更新 自动下载 检查更新 问题诊断 反馈 报告 配置迁移 导入 键位 许可 GitHub"};
@@ -190,11 +190,18 @@ namespace Ys8Gear {
             list.Add(new Shortcut{Page=i,Caption=names[i]+(q.Length==0?"":"     ·     "+terms[i])});
         }
         if(q.Length>0){
+            if("进度副本 游玩时间 角色时长 成就计数 战斗统计 探索度 地图揭示".IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0)
+                list.Add(new Shortcut{Page=8,Part=11,Caption="进度副本    /    游玩时间、战斗与地图探索"});
             var tabs=new[]{"","Steam 成就","村落任务","丹娜篇","漂流者","钓鱼图鉴","料理食谱","宝箱清单","伙伴好感","战斗统计","成就查缺"};
             for(int i=1;i<tabs.Length;i++)if(tabs[i].IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0)
                 list.Add(new Shortcut{Page=8,Part=i,Caption="旅程     /     "+tabs[i]});
             foreach(var s in IslandData.Goods.Where(x=>x.Matches(q)))
                 list.Add(new Shortcut{Page=0,Item=s.Id,Caption=s.Group+"     /     "+s.Label});
+            foreach(var p in bookmarks.AsEnumerable().Reverse().Concat(catalog.Maps.Places)){
+                string caption=p.Type=="标记"?p.BookmarkTitle:p.Name;
+                if((caption+" "+p.Map).IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0)
+                    list.Add(new Shortcut{Page=4,Place=p,Caption=p.Type+"     /     "+caption+"     ·     "+p.Map});
+            }
         }
         hits.ItemsSource=list;hits.SelectedIndex=list.Count==0?-1:0;
     }
@@ -202,12 +209,20 @@ namespace Ys8Gear {
         var h=hits.SelectedItem as Shortcut;if(h==null)return;
         SelectPage(h.Page);
         if(h.Item!=0){groups.SelectedIndex=holding.SelectedIndex=0;search.Text=h.Item.ToString();goods.SelectedIndex=Array.FindIndex(filtered,x=>x.Id==h.Item);}
+        if(h.Place!=null){
+            missing.IsChecked=false;kind.SelectedIndex=0;keyword.Text=h.Place.Map;
+            int index=Array.IndexOf(shown,h.Place);
+            if(index>=0){targets.SelectedIndex=index;targets.ScrollIntoView(targets.SelectedItem);}
+        }
         if(h.Part>0 && journey!=null)journey.Go(h.Part);
     }
     void UpdateBanner(){
-        string s="等待游戏读档";
+        string s="";
         try{if(Ready)s=live.Captain();}catch(IOException){s="场景切换中";}
-        if(heroLine.Text!=s)heroLine.Text=s;
+        if(heroLine.Text!=s){
+            heroLine.Text=s;
+            heroLine.Visibility=s.Length==0?Visibility.Collapsed:Visibility.Visible;
+        }
         string hp="—",sp="—";
         passiveVitals=Ready && live.HomeVitals(out hp,out sp);
         if(hpNumber.Text!=hp)hpNumber.Text=hp;
@@ -220,7 +235,7 @@ namespace Ys8Gear {
         if((quickOn.IsChecked==true || ExtraBound) && !idle && !quickTimer.IsEnabled){ResetExtraKeys();quickTimer.Start();}
         if((idle || (quickOn.IsChecked!=true && !ExtraBound)) && quick==null && quickTimer.IsEnabled)quickTimer.Stop();
         if(tabIndex!=5 && DateTime.UtcNow>=releaseMesh && pending==null && chainMode.IsChecked!=true){
-            terrain.Faces=new List<FloorFace>();terrain.Boxes=new Spot[0];releaseMesh=DateTime.MaxValue;meshEvicted=true;
+            terrain.UnloadGround();if(desk!=null)desk.Release();releaseMesh=DateTime.MaxValue;meshEvicted=true;
         }
         CheckVaultClock();
     }

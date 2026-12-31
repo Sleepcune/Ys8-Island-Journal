@@ -12,16 +12,15 @@ using System.Windows.Media;
 namespace Ys8Gear {
     public sealed partial class LiveGear {
         internal Spot Jump(Spot to){
-            long owner=IslandRoot();
+            long owner=TravelRoot();
             var at=PlayerSpot();
-            if(at==null || to==null || to.Map!=at.Map || !new[]{to.X,to.Y,to.Z}.All(v=>Math.Abs(v)<10000))
+            if(at==null || to==null || to.Map!=at.Map || !to.Valid)
                 throw new IOException("仅能传送到当前地图内的点位。");
-            if(!(BitConverter.ToSingle(Read(leader+0x1088,4),0)>0))throw new IOException("请先恢复角色生命。");
             if(at.Distance(to)<0.12 && Math.Abs(to.Z-at.Z)<.15)throw new IOException("已经在目标位置。");
             long entity=leader;
             var next=new[]{(float)to.X,(float)to.Y,(float)to.Z+.08f}.SelectMany(v=>BitConverter.GetBytes(v)).ToArray();
             var now=PlayerSpot();
-            if(now==null || now.Map!=at.Map || now.Distance(at)>1 || Math.Abs(now.Z-at.Z)>1 || IslandRoot()!=owner || entity!=leader)
+            if(now==null || now.Map!=at.Map || now.Distance(at)>1 || Math.Abs(now.Z-at.Z)>1 || TravelRoot()!=owner || entity!=leader)
                 throw new IOException("场景正在切换，请稍后再试。");
             IntPtr count;
             if(!WriteProcessMemory(handle,new IntPtr(entity+0x400),next,new IntPtr(12),out count) || count.ToInt64()!=12)
@@ -29,269 +28,355 @@ namespace Ys8Gear {
             return at;
         }
     }
-    internal sealed class MapPanel:FrameworkElement {
-        internal List<FloorFace> Faces=new List<FloorFace>();
-        internal Spot Player,Goal;
-        internal Spot[] Boxes=new Spot[0];
-        internal Action<Spot> BoxPick;
-        internal void FocusPlace(Spot point){cx=point.X;cy=point.Y;zoom=3;InvalidateVisual();}
-        internal void Enlarge(double k){
-            if(Goal!=null){cx=Goal.X;cy=Goal.Y;}
-            zoom=Math.Min(64,Math.Max(1,zoom*k));if(zoom==1)Fit();InvalidateVisual();
-        }
-        internal Spot[] Marks=new Spot[0];
-        internal Action<double,double> Pick;
-        double cx,cy,w=100,h=100,zoom=1;
-        Point pan;
-        static SolidColorBrush Paint(string c){var b=Editor.ColorOf(c);b.Freeze();return b;}
-        static readonly Brush Paper=Paint("#EAF5FA"),Ink=Paint("#09517A"),Rose=Paint("#E4593A"),Gold=Paint("#FAC34C");
-        static readonly Brush[] Seas=new Brush[]{Paint("#3E83A9"),Paint("#519DC1"),Paint("#67B4C9"),Paint("#79CBC9"),Paint("#91D9C9"),Paint("#A3E5CF")};
-        internal MapPanel(){
-            ClipToBounds=true;Cursor=Cursors.Cross;Focusable=true;
-            MouseWheel+=(s,e)=>{
-                var pt=e.GetPosition(this);double x=cx+(pt.X-ActualWidth/2)/Scale,y=cy-(pt.Y-ActualHeight/2)/Scale;
-                zoom=Math.Max(1,Math.Min(64,zoom*(e.Delta>0?1.35:1/1.35)));
-                cx=x-(pt.X-ActualWidth/2)/Scale;cy=y+(pt.Y-ActualHeight/2)/Scale;
-                if(zoom==1)Fit();InvalidateVisual();e.Handled=true;
-            };
-            MouseRightButtonDown+=(s,e)=>{pan=e.GetPosition(this);CaptureMouse();e.Handled=true;};
-            MouseMove+=(s,e)=>{if(IsMouseCaptured){
-                Point p=e.GetPosition(this);cx-=(p.X-pan.X)/Scale;cy+=(p.Y-pan.Y)/Scale;pan=p;InvalidateVisual();
-            }};
-            MouseRightButtonUp+=(s,e)=>ReleaseMouseCapture();
-            MouseLeftButtonDown+=(s,e)=>{
-                if(Pick==null)return;
-                var p=e.GetPosition(this);
-                var hit=Boxes.OrderBy(t=>(ToPoint(t.X,t.Y)-p).Length).FirstOrDefault();
-                if(hit!=null && (ToPoint(hit.X,hit.Y)-p).Length<=11 && BoxPick!=null){BoxPick(hit);return;}
-                Pick(cx+(p.X-ActualWidth/2)/Scale,cy-(p.Y-ActualHeight/2)/Scale);
-            };
-        }
-        double Scale{get{return Math.Max(.01,Math.Min((ActualWidth-38)/w,(ActualHeight-38)/h)*zoom);}}
-        internal Point ToPoint(double x,double y){return new Point(ActualWidth/2+(x-cx)*Scale,ActualHeight/2-(y-cy)*Scale);}
-        internal void Fit(){
-            zoom=1;
-            if(Faces.Count!=0){
-                var all=Faces.SelectMany(t=>new[]{t.A,t.B,t.C}).ToArray();
-                double x=all.Min(p=>p.X),y=all.Min(p=>p.Y);
-                w=Math.Max(3,all.Max(p=>p.X)-x);h=Math.Max(3,all.Max(p=>p.Y)-y);cx=x+w/2;cy=y+h/2;
-            }
-            InvalidateVisual();
-        }
-        internal void Center(){if(Player!=null){cx=Player.X;cy=Player.Y;zoom=Math.Max(zoom,3);InvalidateVisual();}}
-        List<FloorFace> cachedFaces;
-        readonly StreamGeometry[] bands=new StreamGeometry[Seas.Length];
-        void CacheGround(){
-            // All accepted triangles have the same winding. Cache the union of each elevation band in world coordinates.
-            double low=Faces[0].Height,span=Math.Max(1,Faces.Last().Height-low);
-            Array.Clear(bands,0,bands.Length);
-            foreach(var group in Faces.GroupBy(f=>Math.Max(0,Math.Min(5,(int)(5.99*(f.Height-low)/span))))){
-                var path=new StreamGeometry{FillRule=FillRule.Nonzero};
-                using(var g=path.Open()){
-                    foreach(var f in group){
-                        g.BeginFigure(new Point(f.A.X,f.A.Y),true,true);
-                        g.LineTo(new Point(f.B.X,f.B.Y),true,false);
-                        g.LineTo(new Point(f.C.X,f.C.Y),true,false);
-                    }
-                }
-                path.Freeze();bands[group.Key]=path;
-            }
-            cachedFaces=Faces;
-        }
-        protected override void OnRender(DrawingContext dc){
-            dc.DrawRoundedRectangle(Paper,null,new Rect(0,0,ActualWidth,ActualHeight),12,12);
-            var line=new Pen(Paint("#D9EBF3"),1);
-            for(int i=24;i<ActualWidth;i+=32)dc.DrawLine(line,new Point(i,0),new Point(i,ActualHeight));
-            for(int j=24;j<ActualHeight;j+=32)dc.DrawLine(line,new Point(0,j),new Point(ActualWidth,j));
-            if(Faces.Count>0){
-                if(cachedFaces!=Faces)CacheGround();
-                double scale=Scale;
-                var offset=ToPoint(0,0);
-                dc.PushTransform(new MatrixTransform(scale,0,0,-scale,offset.X,offset.Y));
-                for(int k=0;k<bands.Length;k++)
-                    if(bands[k]!=null)dc.DrawGeometry(Seas[k],new Pen(Seas[k],.8/scale),bands[k]);
-                dc.Pop();
-            }
-            foreach(var chest in Boxes){
-                var b=ToPoint(chest.X,chest.Y);var edge=new Pen(Paint("#754618"),1.4);
-                dc.DrawRoundedRectangle(Gold,edge,new Rect(b.X-8,b.Y-6,16,12),2,2);
-                dc.DrawLine(edge,new Point(b.X-8,b.Y-1),new Point(b.X+8,b.Y-1));
-                dc.DrawRectangle(Brushes.White,edge,new Rect(b.X-2,b.Y-3,4,5));
-            }
-            foreach(var mark in Marks)dc.DrawEllipse(Gold,new Pen(Ink,1.5),ToPoint(mark.X,mark.Y),5,5);
-            if(Player!=null){
-                var p=ToPoint(Player.X,Player.Y);
-                dc.DrawEllipse(Ink,new Pen(Brushes.White,2),p,7,7);
-                }
-            if(Goal!=null){
-                    var q=ToPoint(Goal.X,Goal.Y);
-                    if(Player!=null)dc.DrawLine(new Pen(Ink,1.6){DashStyle=DashStyles.Dash},ToPoint(Player.X,Player.Y),q);
-                    dc.DrawEllipse(Rose,new Pen(Brushes.White,2),q,7,7);
-                    dc.DrawEllipse(null,new Pen(Rose,1.6),q,11,11);
-            }
-        }
-    }
     internal sealed partial class Workshop {
         readonly MapPanel terrain=new MapPanel();
         readonly ComboBox layers=new ComboBox(),marks=new ComboBox();
-        readonly TextBlock mapHead=T("等待读档",18),target=T("请在左侧选点",14),readout=T("",13);
-        readonly TextBox tagName=new TextBox{MaxLength=18};
-        readonly List<Spot> bookmarks=new List<Spot>();
+        readonly TextBlock mapHead=T("地图传送",19),target=T("在地图上选点",14),readout=T("",13),landingTitle=T("选择落点",18);
+        readonly TextBox tagName=new TextBox{MaxLength=24};
+        readonly List<Spot> bookmarks=new List<Spot>(),history=new List<Spot>();
         readonly CheckBox travelKeys=Check("F9 记录   ·   F10 返回标记");
-        readonly System.Windows.Threading.DispatcherTimer travelTimer=new System.Windows.Threading.DispatcherTimer();
-        bool pressed9,pressed10;
+        Grid mapTools;
+        Button captureMarkButton,nextBox,goPoint,goBack,returnButton,previewButton,renameButton,deleteButton,guideCancel;
+        Border routeBanner;
+        readonly Button[] nearButtons=new Button[3];
         DateTime nextBoxes;
         string region="";
-        Spot origin;
-        string MarkFile{get{return Path.Combine(catalog.Root,@"Ys8-ModProject\equipment\locations.txt");}}
+        Spot selectedMark;
+        bool bindingMarks;
+        string MarkFile{get{return Path.Combine(Preferences,"locations.txt");}}
+        static void MapDock(DockPanel dock,FrameworkElement child,Dock edge,int gap){
+            DockPanel.SetDock(child,edge);
+            child.Margin=edge==Dock.Top?new Thickness(0,0,0,gap):new Thickness(0,gap,0,0);
+            dock.Children.Add(child);
+        }
+        static Grid MapBar(MapPanel map,string name,Action focus){
+            var minus=B("−",()=>map.Enlarge(.8));var plus=B("＋",()=>map.Enlarge(1.25));
+            minus.ToolTip="缩小，或向下滚动";plus.ToolTip="放大，或向上滚动";
+            var fit=B("本图",map.Fit);fit.ToolTip="回到当前场景全貌";
+            var center=B(name,focus);center.ToolTip="以目标为中心并放大";
+            var header=Row("*,36,56,36,60,60,60",map.SheetPicker,minus,map.ScaleText,plus,fit,map.Wide,center);
+            foreach(FrameworkElement f in header.Children)if(f is Button){f.Height=32;((Button)f).Padding=new Thickness(4,0,4,0);}
+            return header;
+        }
+        static void SingleLine(TextBlock label){
+            label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;
+            label.VerticalAlignment=VerticalAlignment.Center;
+        }
+        static Border Section(FrameworkElement body){
+            var card=Editor.Card(body);card.Padding=new Thickness(16,14,16,14);return card;
+        }
+        static TextBlock MapLabel(string text,string color){
+            var label=T(text,13);label.Foreground=Editor.ColorOf(color);label.VerticalAlignment=VerticalAlignment.Center;
+            return label;
+        }
         FrameworkElement TravelPage(){
             var left=new DockPanel();
-            var heading=Row("*,46,46,65,65",mapHead,Do("−",()=>terrain.Enlarge(.625)),Do("＋",()=>terrain.Enlarge(1.6)),Do("全图",terrain.Fit),Do("定位",terrain.Center));
-            heading.Margin=new Thickness(0,0,0,10);DockPanel.SetDock(heading,Dock.Top);left.Children.Add(heading);
-            var hint=T("点击宝箱选落点   ·   滚轮缩放   ·   右键拖动",13);
-            hint.Margin=new Thickness(0,8,0,0);DockPanel.SetDock(hint,Dock.Bottom);left.Children.Add(hint);
-            left.Children.Add(terrain);
-            terrain.Pick=ChooseGround;terrain.BoxPick=ChooseBox;SetupRoute();
-            layers.SelectionChanged+=(o,e)=>{if(layers.SelectedIndex>=0){
-                terrain.Goal=(Spot)layers.SelectedItem;TargetText();terrain.InvalidateVisual();
-            }};
+            SingleLine(mapHead);SingleLine(readout);SingleLine(landingTitle);
+            mapHead.FontWeight=landingTitle.FontWeight=FontWeights.SemiBold;
+            var heading=Row("74,*,186",B("‹  全岛",()=>ShowIsland(true)),mapHead,readout);readout.TextAlignment=TextAlignment.Right;
+            readout.Foreground=Editor.ColorOf("#416A79");
+            MapDock(left,heading,Dock.Top,10);
+            mapTools=MapBar(terrain,"定位",terrain.Center);
+            mapTools.Visibility=Visibility.Collapsed;
+            MapDock(left,mapTools,Dock.Top,9);
+            routeText.Foreground=Editor.ColorOf("#084F63");
+            routeBanner=new Border{Background=Editor.ColorOf("#D7F1EE"),CornerRadius=new CornerRadius(10),
+                Padding=new Thickness(11,7,9,7),Child=Row("*,86",routeText,Do("取消跨图",StopRoute)),Visibility=routeText.Visibility};
+            MapDock(left,routeBanner,Dock.Top,8);
+            mapRestriction.Foreground=Editor.ColorOf("#914519");mapRestriction.Visibility=Visibility.Collapsed;
+            MapDock(left,mapRestriction,Dock.Top,8);
+            const string tip="滚轮缩放  ·  右键拖动";
+            var hint=T(tip,13);SingleLine(hint);hint.TextAlignment=TextAlignment.Right;
+            var legend=Row("37,45,45,45,45,45,*",MapLabel("● 你","#125981"),MapLabel("▣ 宝箱","#86511C"),MapLabel("◆ 水晶","#165880"),MapLabel("● 标记","#09776E"),MapLabel("◎ 落点","#B13D24"),MapLabel("！剧情","#9E530E"),hint);
+            var keys=Row("*,*",travelKeys,nativeKey);
+            travelKeys.FontSize=nativeKey.FontSize=13;
+            travelKeys.ToolTip="仅在游戏窗口处于前台时生效。返回最近记录或你选定的标记。";
+            nativeKey.ToolTip="游戏区域地图里按此键选择地面或宝箱。指定跨图目标后该键临时生效。";
+            MapDock(left,keys,Dock.Bottom,4);
+            MapDock(left,legend,Dock.Bottom,7);
+            var mapFrame=new Grid();
+            mapFrame.Children.Add(terrain);
+            emptyMap=Stack(T("等待读取游戏位置",19),T("进入游戏后，这里会显示当前地图。",14),
+                B("浏览地点与地图",()=>SelectPage(4)));
+            emptyMap.HorizontalAlignment=HorizontalAlignment.Center;emptyMap.VerticalAlignment=VerticalAlignment.Center;
+            emptyMap.Visibility=Visibility.Visible;mapFrame.Children.Add(emptyMap);left.Children.Add(mapFrame);
+            terrain.Pick=ChooseGround;terrain.BoxPick=ChooseBox;terrain.StoryPick=PickStory;
+            terrain.CrystalPick=point=>{
+                try{SelectTravel(Landing.ForPlace(point,terrain.Faces));Say(point.Title+" · 已选水晶附近的落点。");}
+                catch(Exception ex){ClearGoal();Say(ex.Message,true);}
+            };
+            terrain.MarkPick=mark=>{marks.SelectedItem=mark;SelectTravel(mark);};
+            terrain.Hover=text=>hint.Text=text.Length>0?text:tip;
+            terrain.ChangedSheet=ClearGoal;
+            layers.SelectionChanged+=(o,e)=>{
+                terrain.Goal=layers.SelectedItem as Spot;TargetText();terrain.InvalidateVisual();
+            };
             layers.DisplayMemberPath="Elevation";
-            marks.DisplayMemberPath="BookmarkTitle";
+            marks.DisplayMemberPath="BookmarkTitle";marks.MaxDropDownHeight=265;
             marks.SelectionChanged+=(o,e)=>{
-                var mark=marks.SelectedItem as Spot;
-                if(mark!=null && mark.Map==region && tabIndex==5 && marks.IsDropDownOpen)SelectTravel(mark);
+                var p=marks.SelectedItem as Spot;
+                if(bindingMarks || p==null)return;
+                selectedMark=p;BookmarkActions();if(desk!=null)desk.RefreshTrip();
+                if(p.Map==region && tabIndex==5){SelectTravel(p);terrain.Reveal(p);}
             };
-            RefreshMarks();
-            travelTimer.Interval=TimeSpan.FromMilliseconds(65);
-            travelTimer.Tick+=(o,e)=>{
-                bool a=BindingKeys.Held(12),b=BindingKeys.Held(13);
-                try{
-                    if(Ready && live.InFront() && !Down(17) && !Down(18) && !Down(91) && !Down(92)){
-                        if(a && !pressed9)CapturePlace();
-                        else if(b && !pressed10)ReturnMark();
-                    }
-                }catch(Exception ex){Say(ex.Message,true);}
-                pressed9=a;pressed10=b;
-            };
-            travelKeys.Checked+=(o,e)=>travelTimer.Start();
-            travelKeys.Unchecked+=(o,e)=>travelTimer.Stop();
-            Closed+=(o,e)=>travelTimer.Stop();
-            radar.LineHeight=21;radar.FontSize=13;radar.Foreground=Editor.ColorOf("#126979");
+            goPoint=Do("传送到此",()=>TravelTo(terrain.Goal),true);
+            goBack=Do("回到上一步",GoBack);
+            returnButton=Do("返回标记",ReturnMark,true);
+            previewButton=Do("预览",PreviewMark);
+            renameButton=Do("改名",RenamePlace);
+            deleteButton=Do("删除",DeletePlace);
+            renameButton.ToolTip="先输入新名称，再点改名。不会改变坐标。";
+            captureMarkButton=Do("记录当前",CapturePlace);
+            var markerActions=Row("*,58,58,58",returnButton,previewButton,renameButton,deleteButton);
+            foreach(Button button in markerActions.Children){button.FontSize=14;button.Padding=new Thickness(3,0,3,0);}
+            var markGroup=Stack(T("我的标记",18),marks,markerActions,Row("*,98",WithHint(tagName,"名称（可留空）"),captureMarkButton));
+            foreach(FrameworkElement f in markGroup.Children)f.Margin=new Thickness(0,0,0,7);
+            radar.LineHeight=20;radar.FontSize=16;radar.FontWeight=FontWeights.SemiBold;
+            radar.Foreground=Editor.ColorOf("#126979");
+            var nearList=new StackPanel();
+            for(int i=0;i<nearButtons.Length;i++){
+                var button=Editor.ActionButton("",false);
+                button.Height=31;button.FontSize=13;button.Margin=new Thickness(0,0,0,5);
+                button.Padding=new Thickness(4,0,4,0);
+                button.Click+=(o,e)=>{var box=button.Tag as Spot;if(box!=null){ChooseBox(box);if(terrain.Goal!=null)terrain.Reveal(box);}};
+                nearList.Children.Add(button);nearButtons[i]=button;
+            }
             chainMode.Checked+=(o,e)=>BeginChain();chainMode.Unchecked+=(o,e)=>{waitingBox=0;huntingMap=null;};
-            var side=Stack(radar,Row("*,114",chainMode,Do("下一箱",()=>HuntNext(false),true)),
-                T("落点高度",18),layers,target,
-                Row("*,*",Do("传送到此",()=>TravelTo(terrain.Goal),true),Do("回到原位",()=>TravelTo(origin))),
-                Row("*,*",Do("放大至最近宝箱",NearestBox),Do("刷新宝箱",UpdateBoxes)),
-                T("我的标记",18),Row("*,95",WithHint(tagName,"标记名称（可选）"),Do("记录当前",CapturePlace)),
-                marks,Row("*,78",Do("返回标记",ReturnMark,true),Do("删除",DeletePlace)),
-                travelKeys,Row("*,86",nativeKey,Do("取消跨图",()=>{CancelRoute();Say("跨图已取消。");})),routeText,readout);
-            foreach(FrameworkElement f in side.Children)f.Margin=new Thickness(0,0,0,7);
-            routeText.MinHeight=0;
-            return Row("*,344",Editor.Card(left),Editor.Card(new ScrollViewer{Content=side,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}));
+            chainMode.ToolTip="开启后，先手动开箱，才能继续传送到下一箱。";
+            nextBox=Do("下一箱",()=>HuntNext(false));
+            var boxTools=Row("*,90",chainMode,nextBox);
+            var boxHeader=Row("*,62",radar,Do("刷新",UpdateBoxes));
+            var landing=Row("*,142",landingTitle,layers);
+            var backRow=Row("*,*",goPoint,goBack);
+            var side=Stack(landing,target,backRow,Divider(),markGroup,Divider(),StoryTools(),Divider(),boxHeader,nearList,boxTools);
+            foreach(FrameworkElement f in side.Children)f.Margin=new Thickness(0,0,0,f==markGroup || f==nearList?2:9);
+            RefreshMarks();DisplayRadar();TargetText();ShowHistory();
+            return Row("*,353",Section(left),Section(new ScrollViewer{Content=side,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}));
+        }
+        StackPanel emptyMap;
+        static Border Divider(){return new Border{Height=1,Background=Editor.ColorOf("#D3E6EC")};}
+        readonly List<string> unreadMarks=new List<string>();
+        string[] lastRows;
+        Spot Bookmark(Spot p,string name){
+            return new Spot(0,name,p.Map,catalog.Maps.Get(p.Map).Title,p.X,p.Y,p.Z){Type="标记"};
         }
         void ReadBookmarks(){
-            if(!File.Exists(MarkFile))return;
-            foreach(var row in File.ReadLines(MarkFile)){
-                var f=row.Split('\t');double x,y,z;
-                if(f.Length!=5 || !double.TryParse(f[2],NumberStyles.Float,CultureInfo.InvariantCulture,out x) ||
-                   !double.TryParse(f[3],NumberStyles.Float,CultureInfo.InvariantCulture,out y) ||
-                   !double.TryParse(f[4],NumberStyles.Float,CultureInfo.InvariantCulture,out z) || !(Math.Abs(x)+Math.Abs(y)+Math.Abs(z)<30000))continue;
-                bookmarks.Add(new Spot(0,f[1],f[0],"",x,y,z));
-            }
-        }
-        void SaveMarks(List<Spot> next){
-            Directory.CreateDirectory(Path.GetDirectoryName(MarkFile));
-            string temp=MarkFile+"."+Guid.NewGuid().ToString("N");
             try{
-                File.WriteAllLines(temp,next.Select(p=>string.Format(CultureInfo.InvariantCulture,"{0}\t{1}\t{2:R}\t{3:R}\t{4:R}",p.Map,p.Title,p.X,p.Y,p.Z)),Encoding.UTF8);
-                if(File.Exists(MarkFile))File.Replace(temp,MarkFile,null);else File.Move(temp,MarkFile);
-            }finally{if(File.Exists(temp))File.Delete(temp);}
-            bookmarks.Clear();bookmarks.AddRange(next);RefreshMarks();
+                var rows=File.Exists(MarkFile)?File.ReadAllLines(MarkFile):new string[0];
+                lastRows=rows;
+                foreach(var row in rows){
+                    var f=row.Split('\t');double x,y,z;
+                    if(f.Length==5 && MapIndex.IsCode(f[0]) && !string.IsNullOrWhiteSpace(f[1]) && !f[1].Any(char.IsControl) &&
+                       double.TryParse(f[2],NumberStyles.Float,CultureInfo.InvariantCulture,out x) &&
+                       double.TryParse(f[3],NumberStyles.Float,CultureInfo.InvariantCulture,out y) &&
+                       double.TryParse(f[4],NumberStyles.Float,CultureInfo.InvariantCulture,out z)){
+                        var p=new Spot(0,f[1],f[0],"",x,y,z);
+                        if(p.Valid){bookmarks.Add(Bookmark(p,p.Title));continue;}
+                    }
+                    unreadMarks.Add(row);
+                }
+                selectedMark=bookmarks.LastOrDefault();
+            }catch(IOException){lastRows=null;}catch(UnauthorizedAccessException){lastRows=null;}
+        }
+        void SaveMarks(List<Spot> next,Spot preferred){
+            if(lastRows==null || !lastRows.SequenceEqual(File.Exists(MarkFile)?File.ReadAllLines(MarkFile):new string[0]))
+                throw new IOException("标记文件不可读或已在别处更改。请重开修改器后再操作。");
+            var lines=next.Select(p=>string.Format(CultureInfo.InvariantCulture,"{0}\t{1}\t{2:R}\t{3:R}\t{4:R}",p.Map,p.Title,p.X,p.Y,p.Z))
+                .Concat(unreadMarks).ToArray();
+            StoreText("locations.txt",lines);
+            lastRows=lines;
+            bookmarks.Clear();bookmarks.AddRange(next);
+            selectedMark=preferred??bookmarks.LastOrDefault();RefreshMarks();
+            if(desk!=null)desk.RefreshBookmarks();
+            if(places!=null)FindPlaces();
         }
         void RefreshMarks(){
-            terrain.Marks=bookmarks.Where(p=>p.Map==region).Reverse().ToArray();
-            marks.ItemsSource=terrain.Marks.Concat(bookmarks.Where(p=>p.Map!=region).Reverse()).ToArray();marks.SelectedIndex=terrain.Marks.Length==0?-1:0;
-            terrain.InvalidateVisual();
+            if(marks.DisplayMemberPath.Length==0)return;
+            bindingMarks=true;
+            try{
+                terrain.Marks=bookmarks.Where(p=>p.Map==region).Reverse().ToArray();
+                marks.ItemsSource=bookmarks.AsEnumerable().Reverse().ToArray();
+                if(selectedMark==null)selectedMark=bookmarks.LastOrDefault();
+                marks.SelectedItem=selectedMark;
+            }finally{bindingMarks=false;}
+            BookmarkActions();terrain.InvalidateVisual();
+        }
+        void BookmarkActions(){
+            if(returnButton==null)return;
+            captureMarkButton.IsEnabled=Ready && pending==null;
+            bool any=selectedMark!=null;
+            marks.IsEnabled=renameButton.IsEnabled=deleteButton.IsEnabled=previewButton.IsEnabled=any;
+            bool far=any && region.Length!=0 && selectedMark.Map!=region;
+            returnButton.IsEnabled=any && Ready && pending==null && !(far && pursuit);
+            returnButton.Content=far?(pursuit?"剧情限制":"跨图返回"):"返回标记";
+            marks.ToolTip=any?selectedMark.BookmarkTitle+"  ·  "+selectedMark.Map:"先点「记录当前」保存位置。";
+            returnButton.ToolTip=far && pursuit?"先完成漂流村的追击剧情，标记会保留。":far?"先设为目标，再在游戏地图对准蓝色水晶，按 "+BindingKeys.Name(14)+" 确认。":"回到所选标记。";
         }
         Spot Here(){
             Need();var p=live.PlayerSpot();
-            if(p==null)throw new IOException("暂时无法定位主控角色。");
+            if(p==null || !p.Valid)throw new IOException("暂时无法定位主控角色。");
             return p;
         }
-        void CapturePlace(){
-            var p=Here();
-            var label=tagName.Text.Trim();
-            if(label.Length==0)label=p.Map+" · "+DateTime.Now.ToString("HH:mm:ss");
+        string LabelFor(Spot p,Spot except,bool custom=true){
+            string label=custom?tagName.Text.Trim():"";
+            if(label.Length==0){
+                if(except!=null)throw new IOException("请在下方输入新的标记名称。");
+                label=catalog.Maps.Get(p.Map).Title+" · "+DateTime.Now.ToString("HH:mm:ss");
+            }
             if(label.Any(char.IsControl))throw new IOException("请重新输入标记名。");
-            var next=bookmarks.ToList();
-            var named=next.Find(z=>z.Map==p.Map && z.Title==label);
-            if(named!=null)throw new IOException("已有同名标记，请更名。");
-            next.Add(new Spot(0,label,p.Map,"",p.X,p.Y,p.Z));
-            SaveMarks(next);tagName.Clear();Say("已记录 "+label);
+            if(bookmarks.Any(z=>z!=except && z.Map==p.Map && z.Title==label))throw new IOException("本场景已有同名标记。");
+            return label;
+        }
+        void CapturePlace(){RecordPosition(desk==null || desk.Visibility!=Visibility.Visible);}
+        void RecordPosition(bool custom){
+            var p=Here();
+            if(pending!=null)throw new IOException("跨图进行中，落地后再记录。");
+            var mark=Bookmark(p,LabelFor(p,null,custom));
+            var next=bookmarks.ToList();next.Add(mark);SaveMarks(next,mark);
+            if(custom)tagName.Clear();
+            Notice("已记录 "+mark.BookmarkTitle);
+        }
+        void RenamePlace(){
+            var p=selectedMark;if(p==null)return;
+            var mark=Bookmark(p,LabelFor(p,p));
+            var next=bookmarks.ToList();next[next.IndexOf(p)]=mark;
+            SaveMarks(next,mark);tagName.Clear();
+            if(terrain.Goal==p)SelectTravel(mark);
+            Say("已改名为 "+mark.Title);
         }
         void DeletePlace(){
-            var p=marks.SelectedItem as Spot;
-            if(p!=null && Confirm("删除标记「"+p.Title+"」？"))SaveMarks(bookmarks.Where(m=>m!=p).ToList());
+            var p=selectedMark;
+            if(p!=null && Confirm("删除标记「"+p.Title+"」？")){
+                SaveMarks(bookmarks.Where(m=>m!=p).ToList(),null);
+                if(terrain.Goal==p)ClearGoal();
+            }
         }
         void ReturnMark(){
-            var here=Here();
-            var p=here.Map==region?marks.SelectedItem as Spot:null;
-            if(p==null)p=bookmarks.LastOrDefault(z=>z.Map==here.Map);
-            if(p==null)throw new IOException("当前地图尚无标记。");
+            var p=selectedMark??bookmarks.LastOrDefault();
+            if(p==null)throw new IOException("没有标记，请先记录位置。");
             TravelTo(p);
         }
+        void PreviewMark(){
+            if(selectedMark==null)return;
+            if(selectedMark.Map==region && terrain.Player!=null){SelectTravel(selectedMark);terrain.Reveal(selectedMark);return;}
+            Atlas(selectedMark).ShowDialog();
+        }
+        void ShowHistory(){
+            if(goBack==null)return;
+            goBack.IsEnabled=history.Count>0 && Ready && pending==null && !(pursuit && history.Last().Map!=region);
+            goBack.Content=history.Count==0?"回到上一步":"上一步  ·  "+history.Count;
+            goBack.ToolTip=history.Count==0?"本次游戏中，可原路退回最近 8 次传送。":
+                "返回"+catalog.Maps.Get(history.Last().Map).Title+"  ·  跨图需要水晶";
+        }
+        void ClearTrip(){
+            history.Clear();ShowHistory();if(desk!=null)desk.RefreshTrip();
+        }
+        void RememberTrip(Spot from,bool back){
+            if(back){if(history.Count>0)history.RemoveAt(history.Count-1);}
+            else if(from!=null){
+                history.Add(from);
+                if(history.Count>8)history.RemoveAt(0);
+            }
+            ShowHistory();if(desk!=null)desk.RefreshTrip();
+        }
+        void GoBack(){
+            if(history.Count==0)throw new IOException("暂无返程记录。");
+            TravelChecked(history.Last(),false,true);
+        }
         void RefreshTravel(){
+            if(desk!=null && desk.Visibility==Visibility.Visible){
+                desk.Observe();
+                if(chainMode.IsChecked!=true)return;
+            }
             var p=Ready?live.PlayerSpot():null;
-            if(p==null){chainMode.IsChecked=false;radar.Text="等待读档";region="";terrain.Player=null;terrain.Boxes=new Spot[0];terrain.Faces.Clear();terrain.Goal=null;origin=null;mapHead.Text="等待读档";layers.ItemsSource=null;RefreshMarks();return;}
+            if(p==null){
+                if(region.Length==0)return;
+                chainMode.IsChecked=false;region="";terrain.Player=null;terrain.UnloadGround();
+                terrain.OfferSheets(catalog.Root,null);
+                mapHead.Text="地图传送";mapHead.ToolTip=null;readout.Text="";
+                emptyMap.Visibility=Visibility.Visible;mapTools.Visibility=Visibility.Collapsed;
+                ClearGoal();RefreshMarks();DisplayRadar();ShowHistory();RefreshStory(false);return;
+            }
             var prev=terrain.Player;terrain.Player=p;
-            if(meshEvicted){
-                meshEvicted=false;
-                if(p.Map==region){
-                    try{terrain.Faces=Terrain.Load(catalog.Root,region);UpdateBoxes();terrain.InvalidateVisual();}
-                    catch(Exception e){Say(e.Message,true);}
-                }
+            bool entered=p.Map!=region;
+            if(entered || meshEvicted){
+                meshEvicted=false;region=p.Map;
+                var area=catalog.Maps.Get(region);
+                mapHead.Text=area.Title;mapHead.ToolTip=region;
+                emptyMap.Visibility=Visibility.Collapsed;mapTools.Visibility=Visibility.Visible;
+                if(entered)ClearGoal();
+                terrain.UnloadGround();RefreshMarks();ShowHistory();
+                try{terrain.Faces=Terrain.Load(catalog.Root,region);}
+                catch(IOException e){Say("地形不可用。"+e.Message,true);}
+                terrain.Fit();terrain.OfferSheets(catalog.Root,area);
+                nextBoxes=nextStory=DateTime.MinValue;
             }
-            if(p.Map!=region){
-                region=p.Map;mapHead.Text="当前地图   "+p.Map;
-                terrain.Goal=null;origin=null;layers.ItemsSource=null;
-                terrain.Faces.Clear();terrain.Boxes=new Spot[0];RefreshMarks();TargetText();
-                try{terrain.Faces=Terrain.Load(catalog.Root,region);terrain.Fit();UpdateBoxes();Say("F11 在游戏区域地图选点。请避开战斗、过场和地图边界。");}
-                catch(Exception e){Say("无法读取地形，可用已有标记。"+e.Message,true);}
+            if(DateTime.UtcNow>=nextStory)RefreshStory(false);
+            if(DateTime.UtcNow>=nextBoxes){
+                nextBoxes=DateTime.UtcNow.AddSeconds(2);UpdateBoxes();
             }
-            if(terrain.Faces.Count>0 && DateTime.UtcNow>=nextBoxes){
-                nextBoxes=DateTime.UtcNow.AddSeconds(3);UpdateBoxes();
-            }
-            DisplayRadar();
-            if(prev==null || p.Map!=prev.Map || p.Distance(prev)>.03 || Math.Abs(p.Z-prev.Z)>.03){
-                readout.Text=string.Format("X {0:0.0}    Y {1:0.0}    高度 {2:0.0}",p.X,p.Y,p.Z);
-                TargetText();terrain.InvalidateVisual();
+            if(prev==null || entered || p.Distance(prev)>.03 || Math.Abs(p.Z-prev.Z)>.03){
+                readout.Text=string.Format("X {0:0.0}   Y {1:0.0}   H {2:0.0}",p.X,p.Y,p.Z);
+                DisplayRadar();TargetText();terrain.InvalidateVisual();
             }
         }
         void TargetText(){
-            target.Text=terrain.Goal==null || terrain.Player==null?"请在左侧选点":terrain.Goal.Delta(terrain.Player);
+            if(goPoint==null)return;
+            var to=terrain.Goal;var at=terrain.Player;
+            bool ready=to!=null && at!=null;
+            bool remote=ready && to.Map!=at.Map;
+            landingTitle.Text=!ready?"选择落点":remote?catalog.Maps.Get(to.Map).Title:to.Trail!=null?"路口附近":to.Story!=null?"剧情点附近":to.Id>0?"箱旁落点":to.Type=="标记"?"标记位置":"选中位置";
+            landingTitle.ToolTip=ready?Destination(to):null;
+            target.Text=!ready?"点地图、宝箱或标记，确认高度后传送。":
+                remote?"跨图  ·  "+catalog.Maps.Get(to.Map).Title:
+                (to.Id>0?Stock.ById[Spot.Rewards[to.Id][1]].Name+"  ·  ":"")+to.Delta(at);
+            layers.Visibility=ready?Visibility.Visible:Visibility.Hidden;
+            layers.IsEnabled=ready && layers.Items.Count>1;
+            goPoint.IsEnabled=ready && pending==null && !(remote && pursuit);goPoint.Content=remote?"设为跨图目标":"传送到此";
+        }
+        void ClearGoal(){
+            terrain.Goal=null;layers.ItemsSource=null;TargetText();terrain.InvalidateVisual();
         }
         void ChooseGround(double x,double y){
             var p=terrain.Player;if(p==null)return;
-            var levels=Terrain.Levels(terrain.Faces,x,y);
-            terrain.Goal=null;layers.ItemsSource=null;
-            if(levels.Count==0){TargetText();terrain.InvalidateVisual();Say("此处没有可识别地面，请在有颜色的区域重新选点。",true);return;}
-            layers.ItemsSource=levels.Select(z=>new Spot(0,"落点",region,"",x,y,z)).ToArray();
-            layers.SelectedIndex=levels.IndexOf(levels.OrderBy(z=>Math.Abs(z-p.Z)).First());
-            Say(levels.Count>1?"该位置有多层地面，请核对高度。":"已选落点。传送后可点「回到原位」。");
+            ClearGoal();
+            try{
+                string code=terrain.OtherRoom(x,y)??region;
+                if(code!=region){
+                    var area=catalog.Maps.Get(code);
+                    if(!area.Regular || area.Page!=catalog.Maps.Get(region).Page)
+                        throw new IOException("无法核对相邻场景，请在本图选择。");
+                }
+                var mesh=ChartFor(code);
+                var options=terrain.Options(code,mesh,x,y,p.Z);
+                layers.ItemsSource=options;layers.SelectedIndex=0;
+                Say(code!=region?"已选相邻场景，跨图时需要使用蓝色水晶。":options.Length>1?"这里有多层地面，可在右侧切换高度。":"落点已选。");
+            }catch(Exception e){ClearGoal();Say(e.Message,true);}
         }
         void SelectTravel(Spot p){layers.ItemsSource=new[]{p};layers.SelectedIndex=0;}
         bool TravelTo(Spot p){return TravelChecked(p,false);}
-        bool TravelChecked(Spot p,bool sameOnly){
+        bool TravelChecked(Spot p,bool sameOnly,bool back=false){
             if(p==null)throw new IOException("尚未选择位置。");
-            Need();
             if(pending!=null)throw new IOException("请先取消已有跨图目标。");
-            if(Here().Map!=p.Map){if(sameOnly)throw new IOException("场景变化，已取消寻宝。");QueueRoute(p);return true;}
-            if(p.Id==3759 && !Confirm("这个宝箱在可破坏的机关石柱上。请先确认宝箱旁的石柱完整。继续传送？"))return false;
-            if(p.Id>0 && live.ChestOpened(p))throw new IOException("这个宝箱已经打开，请重新选点。");
-            if(tabIndex==5 && region!=p.Map)RefreshTravel();
-            origin=live.Jump(p);
-            if(tabIndex==5){RefreshTravel();SelectTravel(p);}
-            Say("已发送传送请求。若落点不合适，请点「回到原位」。");return true;
+            var at=Here();
+            if(sameOnly && at.Map!=p.Map)throw new IOException("场景变化，已取消本次传送。");
+            if(p.Id==3759 && !Confirm("这个宝箱在可破坏的机关石柱上。请先确认石柱完整。继续传送？"))return false;
+            live.RequireBox(p);
+            if(p.Id>0 && live.ChestOpened(p))throw new IOException("这个宝箱已打开，请重新选点。");
+            if(p.Story!=null && at.Map==p.Map)live.VerifyObjective(p);
+            if(p.Type=="落点" || p.Story!=null)Landing.CheckGround(ChartFor(p.Map),p);
+            if(Here().Map!=at.Map)throw new IOException("场景已变化，请重新选点。");
+            if(at.Map!=p.Map){QueueRoute(p,back);return true;}
+            var from=live.Jump(p);
+            RememberTrip(from,back);
+            if(tabIndex==5){
+                if(desk!=null && desk.Visibility==Visibility.Visible)desk.Observe(true);
+                else{RefreshTravel();SelectTravel(p);}
+            }
+            if(p.Trail!=null)Notice("已到路口附近。请自行过门，进入新场景后再查看剧情目标。");
+            else if(p.Story!=null)Notice("已到剧情目标附近。请自行接近或对话。");
+            else if(!sameOnly || p.Id==0)Notice(p.Id>0?"已到宝箱附近，请自行开箱。":back?"已返回上一步。":"已传送到"+(p.Title=="队长"?"上个位置":p.Title)+"。");
+            return true;
         }
     }
 }

@@ -8,7 +8,7 @@ New-Item -ItemType Directory -Force -Path $build,$evidence | Out-Null
 $common=@('-std=c++17','-O2','-Wall','-Wextra','-Werror','-static','-static-libgcc','-static-libstdc++','-finput-charset=UTF-8','-fexec-charset=UTF-8','-municode')
 $vitals=Join-Path (Split-Path $root) 'vitals-module-v2'
 function Compile([string[]]$a){& g++ @a;if($LASTEXITCODE -ne 0){throw "compile failed $LASTEXITCODE"}}
-Compile ($common+@('-shared',(Join-Path $root 'trainer_app.cpp'),(Join-Path $root 'game_status_overlay.cpp'),(Join-Path $root 'native\speed_backend.cpp'),(Join-Path $root 'native\xp_backend.cpp'),(Join-Path $root 'native\xp_stub.S'),(Join-Path $vitals 'hp_backend.cpp'),(Join-Path $vitals 'sp_backend.cpp'),(Join-Path $vitals 'vitals_stub.S'),(Join-Path $vitals 'vitals_sp_stub.S'),'-lbcrypt','-lcomctl32','-lgdi32','-o',(Join-Path $build 'Ys8Core.dll')))
+Compile ($common+@('-shared',(Join-Path $root 'trainer_app.cpp'),(Join-Path $root 'map_texture.cpp'),(Join-Path $root 'game_status_overlay.cpp'),(Join-Path $root 'native\speed_backend.cpp'),(Join-Path $root 'native\xp_backend.cpp'),(Join-Path $root 'native\xp_stub.S'),(Join-Path $vitals 'hp_backend.cpp'),(Join-Path $vitals 'sp_backend.cpp'),(Join-Path $vitals 'vitals_stub.S'),(Join-Path $vitals 'vitals_sp_stub.S'),'-lbcrypt','-lcomctl32','-lgdi32','-o',(Join-Path $build 'Ys8Core.dll')))
 if($RunTests){
  Compile @('-std=c++17','-O2','-Wall','-Wextra','-Werror',(Join-Path $root 'refill_hotkeys_tests.cpp'),'-o',(Join-Path $build 'refill_hotkeys_tests.exe'))
  & (Join-Path $build 'refill_hotkeys_tests.exe') 2>&1 | Tee-Object -FilePath (Join-Path $evidence 'refill-hotkeys.log')

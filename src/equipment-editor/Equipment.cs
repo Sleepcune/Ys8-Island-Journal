@@ -193,6 +193,8 @@ namespace Ys8Gear
         internal const string OriginalHash="D4785F368BD08E6E6DFCF2B85E6EFD9A0C1E2A21509B04F6423A3CD63EB0AE81";
         static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
         public readonly string Root;
+        MapIndex mapIndex;
+        internal MapIndex Maps{get{return mapIndex??(mapIndex=new MapIndex(Root));}}
         readonly string path, backup;
         string[] original;
         string[] rows;

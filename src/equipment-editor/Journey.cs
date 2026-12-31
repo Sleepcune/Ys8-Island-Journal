@@ -20,6 +20,24 @@ namespace Ys8Gear {
     }
     internal sealed class Journey:UserControl {
         readonly Workshop host;
+        readonly Grid deckPages=new Grid();
+        internal ProgressDesk copies;
+        internal void ShowCopies(){
+            if(copies==null){
+                copies=new ProgressDesk(host,home,LeaveCopies);
+                deckPages.Children.Add(copies);
+            }
+            accountPoll.Stop();
+            deckPages.Children[0].Visibility=Visibility.Collapsed;
+            copies.Visibility=Visibility.Visible;
+            if(!copies.Pending)copies.Reload(Current);
+        }
+        void LeaveCopies(){
+            if(copies==null)return;
+            copies.Visibility=Visibility.Collapsed;
+            deckPages.Children[0].Visibility=Visibility.Visible;
+            if(IsVisible)accountPoll.Start();
+        }
         readonly string home;
         readonly ComboBox gap=Pick("角色技能","收集素材","计入道具","强化路线","魔物图鉴");
         readonly string[] sections={"旅程概览","Steam 成就","村落任务","丹娜篇","漂流者","钓鱼图鉴","料理食谱","宝箱清单","伙伴好感","战斗统计","成就查缺"};
@@ -62,8 +80,11 @@ namespace Ys8Gear {
             var deck=new DockPanel{MinWidth=866,MinHeight=555};
             var outer=new ScrollViewer{HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=deck};
             outer.ScrollChanged+=(s,e)=>{if(outer.ViewportHeight>0)deck.Height=Math.Max(555,Math.Floor(outer.ViewportHeight));if(outer.ViewportWidth>0)deck.Width=Math.Max(866,Math.Floor(outer.ViewportWidth));};
-            Content=outer;
-            var top=Tile(Row("178,*,238,78",T("难度与成就",23),sourceLine,slot,B("刷新",()=>Load(null))));
+            deckPages.Children.Add(outer);Content=deckPages;
+            var copyLink=B("进度副本",ShowCopies,true);
+            copyLink.ToolTip="先离线试算游玩时间、探索率与成就进度。可另存到游戏槽位之外。";
+            SingleLine(sourceLine);
+            var top=Tile(Row("154,*,199,68,108",T("难度与成就",22),sourceLine,slot,B("刷新",()=>Load(null)),copyLink));
             DockPanel.SetDock(top,Dock.Top);deck.Children.Add(top);
             commit=B("生成新档",Apply,true);undo=B("撤销实时",Undo);discard=B("放弃更改",()=>Load(Current));
             var bottom=Row("*,94,94,144",foot,discard,undo,commit);
@@ -93,7 +114,7 @@ namespace Ys8Gear {
             fame.TextChanged+=(s,e)=>{if(!busy && data!=null)Sync();};
             reset.Click+=(s,e)=>Sync();
             query.TextChanged+=(s,e)=>{if(!busy)Draw();};left.Click+=(s,e)=>Draw();veil.Click+=(s,e)=>Draw();
-            IsVisibleChanged+=(s,e)=>{if(IsVisible)accountPoll.Start();else accountPoll.Stop();};
+            IsVisibleChanged+=(s,e)=>{if(IsVisible && (copies==null || copies.Visibility!=Visibility.Visible))accountPoll.Start();else accountPoll.Stop();};
             accountPoll.Tick+=(s,e)=>{
                 if(!IsVisible || host.WindowState==WindowState.Minimized || (page!=0 && page!=1) || data==null || plan.Count>0)return;
                 if(!steam.Changed(home))return;
@@ -106,8 +127,9 @@ namespace Ys8Gear {
             };
             Load("");
         }
-        internal bool Pending{get{return plan.Count!=0;}}
+        internal bool Pending{get{return plan.Count!=0 || (copies!=null && copies.Pending);}}
         internal void Resume(){
+            if(copies!=null && copies.Visibility==Visibility.Visible)return;
             if(!Pending && (Current=="@" || host.Ready!=paths.Contains("@")))Load(host.Ready?"@":Current);
         }
         internal void Finish(){accountPoll.Stop();}
@@ -119,12 +141,7 @@ namespace Ys8Gear {
             try{
                 var labels=new List<string>();paths.Clear();
                 if(host.Ready){paths.Add("@");labels.Add("实时游戏   ·   当前队伍");}
-                string dir=Path.Combine(home,@"savedata\steamsave");
-                if(Directory.Exists(dir))foreach(var f in new DirectoryInfo(dir).GetDirectories("data????")
-                    .Where(x=>System.Text.RegularExpressions.Regex.IsMatch(x.Name,@"^data\d{4}$") && File.Exists(Path.Combine(x.FullName,"savedata.dat")))
-                    .OrderBy(x=>x.Name=="data0255").ThenByDescending(x=>File.GetLastWriteTimeUtc(Path.Combine(x.FullName,"savedata.dat")))){
-                    paths.Add(f.FullName);labels.Add((f.Name=="data0255"?"自动":f.Name.Substring(4))+"    "+File.GetLastWriteTime(Path.Combine(f.FullName,"savedata.dat")).ToString("MM/dd  HH:mm:ss"));
-                }
+                foreach(var choice in SaveChoice.List(home)){paths.Add(choice.PathName);labels.Add(choice.Label);}
                 slot.ItemsSource=labels;slot.SelectedIndex=paths.Count==0?-1:Math.Max(0,paths.IndexOf(prefer));
                 steam=new AchievementCache(home);
             }finally{busy=false;}
@@ -181,6 +198,8 @@ namespace Ys8Gear {
         }
         void Undo(){try{host.live.UndoVoyage();Load("@");foot.Text="已撤销上一次实时更改。";}catch(Exception e){foot.Text=e.Message;}}
         internal void Go(int k){
+            if(k==11){ShowCopies();return;}
+            if(copies!=null && copies.Visibility==Visibility.Visible)LeaveCopies();
             busy=true;page=k;query.Clear();left.IsChecked=k==10;busy=false;
             for(int i=0;i<menu.Count;i++){
                 menu[i].Background=i==k?Editor.ColorOf("#066B86"):Brushes.Transparent;
@@ -213,14 +232,14 @@ namespace Ys8Gear {
                     case 9:
                         for(int i=0;i<11;i++){
                             int id=6977+i,v=data.Get(id);bool stat=i<5;
-                            rows.Add(new LogItem(Voyage.Counters[i],stat?"目标  "+Voyage.Goals[i]:"操控计数 · 目标 540,000",v.ToString("N0"),stat && v>=Voyage.Goals[i],id,Voyage.Bound(id)));
+                            rows.Add(new LogItem(Voyage.Counters[i],stat?"目标  "+Voyage.Goals[i]:"操控 "+ProgressField.FormatTime(v)+"  ·  目标 05:00:00",v.ToString("N0"),stat?v>=Voyage.Goals[i]:v>=540000,id,Voyage.Bound(id)));
                         }break;
                     default:rows=Voyage.Collection(home,data,page);break;
                 }
                 heading.Text+="   "+(page==1?steam.Count:page==9?"":rows.Count(x=>x.Done)+" / "+rows.Count);
                 if(page==1){
                     var monitored=rows.Count(x=>x.Detail!=Voyage.CacheOnly);
-                    body.Children.Add(Tile(T("当前档线索 "+monitored+" 项    ·    点「刷新」更新进度    ·    解锁状态来自 Steam 缓存",13),10));
+                    body.Children.Add(Tile(T("存档进度  "+monitored+" 项     ·     解锁状态来自本机 Steam 缓存",13),10));
                 }
                 if(page==8)body.Children.Add(Tile(T("请只调整已加入的伙伴。提升好感可能跳过送礼或相关事件。",13),10));
                 filteredRows=rows.Where(x=>(left.IsChecked!=true || !x.Done) && (x.Name+" "+x.Detail+" "+x.State).IndexOf(query.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0).ToList();
@@ -238,12 +257,19 @@ namespace Ys8Gear {
                 int id;
                 if(int.TryParse(r.Name.Substring(0,2),out id)){
                     int k=id==3?7:id==5?6:id==6?5:id==11?4:id==13?2:id==14?8:id==28||id==8||id==2||id==16||id==7?10:0;
-                    if(k!=0){
-                        body.Children.Add(Tile(Row("*,90,76",col,state,B("查缺",()=>{
-                            if(k==10){busy=true;gap.SelectedIndex=id==28?0:id==8?1:id==2?2:id==16?3:4;busy=false;}
-                            Go(k);left.IsChecked=true;Draw();
-                        })),10));return;
+                    var check=B("查缺",()=>{
+                        if(k==10){busy=true;gap.SelectedIndex=id==28?0:id==8?1:id==2?2:id==16?3:4;busy=false;}
+                        Go(k);left.IsChecked=true;Draw();
+                    });
+                    if(ProgressCopy.Supports(id)){
+                        var edit=B("改副本",()=>{
+                            ShowCopies();copies.Browse(id);
+                            if(Current=="@")host.Say("副本基于已保存的存档，请核对右上角来源。");
+                        });
+                        edit.ToolTip="仅调整进度副本，不更改当前游戏。";
+                        body.Children.Add(Tile(k==0?Row("*,84,80",col,state,edit):Row("*,84,72,80",col,state,check,edit),10));return;
                     }
+                    if(k!=0){body.Children.Add(Tile(Row("*,90,76",col,state,check),10));return;}
                 }
             }
             if(page==7 && r.Rank!=9){

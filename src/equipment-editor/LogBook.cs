@@ -10,13 +10,16 @@ namespace Ys8Gear {
         return File.ReadLines(Path.Combine(root,@"text\ja",file+".csv")).Where(x=>x.Length>0 && !x.StartsWith("//")).Select(x=>x.Split('\t').Select(y=>y.Trim()).ToArray());
     }
     internal static int Value(IslandSave s,string key){int id;return Keys.TryGetValue(key,out id)?s.Get(id):0;}
-    internal static List<LogItem> Quests(string root,IslandSave s,bool past){
+    internal static readonly int[] PastTasks={2111,2124,2125,2134,2136,2145,2155,2157,2170,2172,2192};
+    internal static List<LogItem> Quests(string root,IslandSave s,bool past,bool countedOnly=false){
         var result=new List<LogItem>();
         foreach(var x in Rows(root,"quest").Where(x=>x.Length>10 && x[0]=="[QUEST]")){
             if((x[1]=="GF_DUMMY_ZERO")!=past)continue;
             int start=Value(s,x[7]),mid=Value(s,x[8]),shortTime=Value(s,x[9]),end=Value(s,x[10]);
             string name=Regex.Replace(x[5],@"#\d+[cC]","");
             if(past){
+                int key;
+                if(countedOnly && (!Keys.TryGetValue(x[10],out key) || !PastTasks.Contains(key)))continue;
                 result.Add(new LogItem(name,"丹娜篇 · 事件记录",end!=0?"已记录":shortTime!=0?"进行中":"未记录",end!=0,0,0,end!=0?5:shortTime!=0?0:3));
             }else{
                 int v=Value(s,x[1]);bool done=v==98,expired=v==3 || (!done && end!=0),active=!expired && !done && (v>0 || start!=0);
@@ -48,6 +51,7 @@ namespace Ys8Gear {
         }
         return list.OrderBy(x=>x.Rank).ThenBy(x=>x.Done).ToList();
     }
+    internal static readonly int[] Recipes={550,551,552,553,554,555,560,561,562,563,564,565,559};
     internal static List<LogItem> Collection(string root,IslandSave s,int page){
         var list=new List<LogItem>();
         if(page==5){
@@ -60,20 +64,14 @@ namespace Ys8Gear {
         }else if(page==6){
             var names=Rows(root,"item").Where(x=>x.Length>=2).ToLookup(x=>x[0],x=>x[1]);
             int i=0;
-            foreach(int id in new[]{550,551,552,553,554,555,560,561,562,563,564,565,559}){
+            foreach(int id in Recipes){
                 bool yes=s.Get(1850+i++)!=0;
                 list.Add(new LogItem(names[id.ToString()].First(),"食谱 "+i.ToString("D2"),yes?"已学习":"未学习",yes));
             }
         }else{
-            var special=new Dictionary<int,string>{{3129,"mp5102"},{3179,"mp0405"},{3279,"mp2304"},{3280,"mp4306"},{3747,"mp6519m"},{3748,"mp6529m"},{3749,"mp6539m"},{3750,"mp6549m"},{3751,"mp6559m"}};
-            foreach(var kv in special){
-                bool open=(s.Get(kv.Key)&0x200000)!=0;
-                var row=IslandData.Chests.First(r=>r[0]==kv.Key);
-                list.Add(new LogItem(kv.Value+"  ·  "+Stock.ById[row[1]].Name+" ×"+row[2],"特殊宝箱 · 暂无落点",open?"已开启":"未开启",open,kv.Key,0,9));
-            }
             foreach(var box in Spot.Boxes){
                 bool yes=(s.Get(box.Id)&0x200000)!=0;
-                list.Add(new LogItem(box.Name,box.Map+"   ·   "+(box.Id<3700?"主线区域":"附加区域"),yes?"已开启":"未开启",yes,box.Id));
+                list.Add(new LogItem(box.Name,box.Map+"   ·   "+(box.Id<3700?"主线区域":"附加区域")+(box.Requirement!=0 && !yes?"    "+box.Gate:""),yes?"已开启":"未开启",yes,box.Id));
             }
         }
         return list.OrderBy(x=>x.Done).ToList();
@@ -83,7 +81,7 @@ namespace Ys8Gear {
         if(n==13)return "村落任务记录 "+Keys.Count(x=>x.Key.StartsWith("GF_QUEST_") && s.Get(x.Value)==98)+" / 38";
         if(n==14)return "好感达到上限 "+Bond.Count(x=>x.Value!=6873 && s.Get(x.Value)>=Bound(x.Value))+" / 27 人";
         if(n==17)return "当前单品最大持有 "+Stock.ById.Keys.Max(i=>(int)BitConverter.ToInt16(s.Raw,0xb4ec+i*2))+" / 888";
-        if(n==35)return "耶坦尼亚支线 "+new[]{2111,2124,2125,2134,2136,2145,2155,2157,2170,2172,2192}.Count(i=>s.Get(i)!=0)+" / 11";
+        if(n==35)return "耶坦尼亚支线 "+PastTasks.Count(i=>s.Get(i)!=0)+" / 11";
         if(n==36)return "精灵救援 "+Enumerable.Range(7410,10).Count(i=>s.Get(i)!=0)+" / 10";
         if(n>=43 && n<=52){
             int id=new[]{656,724,741,778,832,894,915,942,960,1032}[n-43];
@@ -97,7 +95,7 @@ namespace Ys8Gear {
         if(n==9)return "移动距离 "+(s.Get(6976)/100000.0).ToString("0.00")+" / 300";
         if(n==11)return "可选救援 "+Rescue.Count(i=>s.Get(i)!=0)+" / 10";
         if(n>=20 && n<=24){int k=new[]{3,2,0,1,4}[n-20];return s.Get(6977+k)+" / "+Goals[k];}
-        if(n>=29 && n<=34)return "操控计数 "+s.Get(6982+n-29).ToString("N0")+" / 540,000";
+        if(n>=29 && n<=34)return "操控时间 "+ProgressField.FormatTime(s.Get(6982+n-29))+" / 05:00:00";
         if(n==37)return s.Get(6917)+" / 200";
         if(n==40)return Difficulty(s)+"  ·  "+(s.Get(559)==0?"无变更记录":"有变更记录")+"  ·  "+(s.Get(1202)>0?"真结局标记已设置":"尚无真结局标记");
         return ExtraHint(s,n);

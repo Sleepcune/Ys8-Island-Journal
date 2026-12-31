@@ -45,7 +45,7 @@ namespace Ys8Gear {
         journalOn.Content="记录游戏文本   ·   "+BindingKeys.Name(9)+" 回看";
         trigger.Text="按住 "+BindingKeys.Name(11);
         travelKeys.Content=BindingKeys.Name(12)+" 记录   ·   "+BindingKeys.Name(13)+" 返回标记";
-        nativeKey.Content=BindingKeys.Name(14)+"  游戏地图选点 / 跨图";
+        nativeKey.Content=BindingKeys.Name(14)+(pending==null?"  游戏地图选点":"  跨图临时启用");
         air.Content="空中再跳   "+BindingKeys.Name(15);
         evade.Content="自动完美闪避"+(BindingKeys.Code(16)==0?"":"  "+BindingKeys.Name(16));
         parry.Content="自动格挡"+(BindingKeys.Code(17)==0?"":"  "+BindingKeys.Name(17));

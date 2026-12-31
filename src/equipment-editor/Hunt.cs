@@ -51,12 +51,25 @@ namespace Ys8Gear {
     }
     void DisplayRadar(){
         var at=terrain.Player;
-        if(at==null){radar.Text="等待读档";return;}
-        var options=Nearby(at,terrain.Boxes);
-        string line=options.Length==0?"当前地图没有可定位的未开宝箱":
-            "附近宝箱   "+options.Length+"      ·      方向以左侧地图为准\n"+
-            string.Join("\n",options.Take(3).Select(b=>Bearing(b,at)+"   "+b.Delta(at)+"   ·   "+Stock.ById[IslandData.Chests.First(c=>c[0]==b.Id)[1]].Name));
+        var options=at==null?new Spot[0]:Nearby(at,terrain.Boxes);
+        string line=at==null?"等待读档":options.Length==0?"本图暂无未开宝箱":"附近宝箱   ·   "+options.Length;
         if(line!=radar.Text)radar.Text=line;
+        if(nextBox!=null){
+            nextBox.IsEnabled=options.Length!=0 && pending==null;
+            chainMode.IsEnabled=chainMode.IsChecked==true || nextBox.IsEnabled;
+        }
+        for(int i=0;i<nearButtons.Length;i++){
+            var button=nearButtons[i];if(button==null)continue;
+            var box=i<options.Length?options[i]:null;
+            if(button.Tag!=box){
+                button.Tag=box;button.ToolTip=box==null?null:box.Name+"   ·   点击放大并选择箱旁地面";
+            }
+            button.Visibility=box==null?System.Windows.Visibility.Collapsed:System.Windows.Visibility.Visible;
+            if(box==null)continue;
+            var label=Bearing(box,at)+"   "+box.Delta(at)+"   ·   "+Stock.ById[Spot.Rewards[box.Id][1]].Name;
+            if(!Equals(button.Content,label))button.Content=label;
+        }
+        if(at==null)return;
         if(chainMode.IsChecked==true && (at.Map!=huntingMap || (waitingBox!=0 && !options.Any(b=>b.Id==waitingBox)))){
             if(at.Map!=huntingMap)chainMode.IsChecked=false;
             else {waitingBox=0;Say("宝箱已开，按下一箱继续。");}
@@ -73,7 +86,8 @@ namespace Ys8Gear {
         if(hotkey && chainMode.IsChecked!=true)throw new IOException("请先在地图传送页开启连续寻宝。");
         if(chainMode.IsChecked==true && at.Map!=huntingMap){chainMode.IsChecked=false;throw new IOException("场景已变化，请重新开启连续寻宝。");}
         if(waitingBox!=0 && !live.ChestOpened(Spot.Boxes.First(x=>x.Id==waitingBox)))throw new IOException("请先手动开箱，或取消连续寻宝。");
-        var options=Nearby(at,Spot.Boxes).Where(b=>!live.ChestOpened(b)).ToArray();
+        var status=live.OpenChests();
+        var options=Nearby(at,Spot.Boxes.Where(b=>!status.Contains(b.Id) && b.Map==at.Map && live.BoxVisible(b)));
         if(options.Length==0){chainMode.IsChecked=false;throw new IOException("当前场景没有可定位的未开宝箱。");}
         var box=options[0];
         if(hotkey && box.Id==3759)throw new IOException("机关石柱宝箱请在地图页手动确认。");

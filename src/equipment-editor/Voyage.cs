@@ -112,8 +112,9 @@ namespace Ys8Gear {
         if(Bond.ContainsValue(id))return id==6870?1:(id==6871 || id>=6894?3:2);
         return -1;
     }
+    internal static readonly int[] BusyFlags={443,456,491,492,493,533,554};
     internal static void Guard(IslandSave s){
-        if(new[]{443,456,491,492,493,533,554}.Any(i=>s.Get(i)!=0))throw new IOException("请在普通探索场景操作，避开战斗、竞速和存档。");
+        if(BusyFlags.Any(i=>s.Get(i)!=0))throw new IOException("请在普通探索场景操作，避开战斗、竞速和存档。");
     }
     internal static byte[] Build(IslandSave s,Dictionary<int,int> plan){
         Guard(s);

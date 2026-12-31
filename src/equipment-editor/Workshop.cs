@@ -97,7 +97,7 @@ namespace Ys8Gear
         Button Do(string label,Action action,bool primary=false){
             return B(label,()=>{try{action();}catch(Exception ex){Say(ex.Message,true);}},primary);
         }
-        internal Workshop(Catalog cat,int start=0,bool runCore=false){
+        internal Workshop(Catalog cat,int start=0,bool runCore=false,bool offline=false){
             catalog=cat;
             MinWidth=650;MinHeight=445;WindowStartupLocation=WindowStartupLocation.CenterScreen;
             FontFamily=new FontFamily("Segoe UI, Microsoft YaHei UI, Microsoft YaHei");FontSize=15;
@@ -106,6 +106,7 @@ namespace Ys8Gear
             Foreground=Editor.ColorOf("#174662");UseLayoutRounding=true;
             using(var style=typeof(Editor).Assembly.GetManifestResourceStream("Fields.xaml"))
                 Resources=(ResourceDictionary)System.Windows.Markup.XamlReader.Load(style);
+            if(offline){BuildOffline();return;}
             BuildHub(start);
             if(runCore)InitStandby();
             InitJournal();InitQuick();InitAssist();BindingKeys.Reload();UpdateBindings();
@@ -115,6 +116,7 @@ namespace Ys8Gear
             motion.Tick+=(o,e)=>Move();
             Closing+=(o,e)=>{
                 if(updating || !ConfirmExit()){e.Cancel=true;return;}
+                try{CancelRoute();}catch(Exception ex){Say(ex.Message,true);e.Cancel=true;return;}
                 if(live!=null && live.Alive && live.DropOn){
                     try{live.StopDrops();}
                     catch(Exception error){
@@ -134,7 +136,7 @@ namespace Ys8Gear
                 BackgroundStep();
                 if(live!=null && !live.Alive){
                     GameEndedTools();air.IsChecked=evade.IsChecked=parry.IsChecked=false;
-                    if(pending!=null)CancelRoute();live.Dispose();live=null;boost=null;boostText.Text="";dropState.Text="独立掉落";
+                    if(pending!=null)CancelRoute();ClearTrip();live.Dispose();live=null;boost=null;boostText.Text="";dropState.Text="独立掉落";
                     StopMotion();extraBar.IsChecked=false;Reload();ShowLook();
                 }
                 if(live==null){
@@ -150,9 +152,11 @@ namespace Ys8Gear
                 bool change=live!=null && live.Poll();
                 TickTools();
                 if(tabIndex==3 && online && ((!Ready && source!=null) || (Ready && (source==null || change))))RefreshSource();
-                if(tabIndex==5)RefreshTravel();
-                if(tabIndex==4){
-                    if(change || haveMarks!=Ready)ReadMarks();else Follow();
+                if(tabIndex==5 && WindowState!=WindowState.Minimized)RefreshTravel();
+                if(tabIndex==4 && WindowState!=WindowState.Minimized){
+                    if(change || haveMarks!=Ready)ReadMarks();
+                    else if(Ready && DateTime.UtcNow>=nextGuidePoll)ReadMarks(true);
+                    else Follow();
                 }
                 if(Ready && live.DropOn)live.RefreshDrops();
                 if(tabIndex==10 && WindowState!=WindowState.Minimized)UpdateBanner();
@@ -221,16 +225,17 @@ namespace Ys8Gear
             return Row("*,350",Editor.Card(list),right);
         }
         void Reload(){if(setCount!=null)ReadStock(false);}
+        byte[] stockFrame;
         void ReadStock(bool polling){
-            HashSet<int> locks=new HashSet<int>();
-            var now=Ready?live.StockView(out locks):new Dictionary<int,int>();
-            if(polling && now.Count==amounts.Count && locks.SetEquals(blocked) && now.All(k=>amounts[k.Key]==k.Value)){
+            var frame=Ready?live.StockFrame():null;
+            if(polling && LiveGear.SameStock(stockFrame,frame)){
                 undoStock.IsEnabled=Ready && live.MayUndo;
                 return;
             }
+            stockFrame=frame;
+            amounts=LiveGear.StockView(frame,out blocked);
             var scroll=goods.Template==null?null:FindScroll(goods);
             double offset=scroll==null?0:scroll.VerticalOffset;
-            blocked=locks;amounts=now;
             Filter(true);
             if(scroll!=null)scroll.ScrollToVerticalOffset(offset);
         }
@@ -284,7 +289,9 @@ namespace Ys8Gear
             stockMeta.Text=s==null?"物品详情":s.Group+"     /     № "+s.Id.ToString("000");
             stockTotal.Text=s==null?"—":(n<0?"—":n.ToString())+"  /  "+s.Limit;
             gauge.Maximum=s==null?1:s.Limit;gauge.Value=Math.Max(n,0);
-            stockInfo.Text=locked?"持有标记或数量异常，请刷新":!Ready?"进入游戏并读档后可编辑":s==null?"试试其他名称或筛选条件":s.Special?"特殊物品  ·  仅可逐件增加":n==0?"未持有  ·  输入数量即可生成":"输入目标数量，按回车确认";
+            stockInfo.Text=locked?"持有标记或数量异常，请刷新":!Ready?"进入游戏并读档后可编辑":s==null?"试试其他名称或筛选条件":
+                s.Incense?(n>0?"可设为 0 至 99  ·  清零保留获得记录":"未持有  ·  可生成 1 至 99 个"):
+                s.Special?"特殊物品  ·  仅可逐件增加":n==0?"未持有  ·  输入数量即可生成":"输入目标数量，按回车确认";
             setCount.Content=n==0?"生成":"设为数量";
             amount.IsEnabled=setCount.IsEnabled=ok;
             appendCount.IsEnabled=ok && n>0 && n<s.Limit;
@@ -298,10 +305,19 @@ namespace Ys8Gear
             if(goods.SelectedIndex<0)throw new IOException("请选择物品。");
             var s=filtered[goods.SelectedIndex];
             int n=mode;
-            if(mode<=0 && (!int.TryParse(amount.Text,out n) || n<1 || n>999))throw new IOException("请输入 1 至 999 的整数。");
-            if(mode==0 && n>s.Limit)throw new IOException("该物品的数量上限为 "+s.Limit+"。");
+            int was=Held(s);
+            int min=mode==0?s.Minimum(was):1,max=mode==0?s.Limit:999;
+            if(mode<=0 && (!int.TryParse(amount.Text,out n) || n<min || n>max))
+                throw new IOException("请输入 "+min+" 至 "+max+" 的整数。");
+            if(mode==0 && n==was)throw new IOException("数量没有变化。");
             var expected=amounts;
-            if(s.Special && !Confirm("提前获得「"+s.Name+"」可能影响剧情，请先手动另存。仍要添加吗？"))return;
+            var session=live;
+            if(mode==0 && n<was && s.Special){
+                if(!s.Incense)throw new IOException("贵重品和冒险具只能增加。");
+                if(n==0 && MessageBox.Show(this,"清空背包里的 "+was+" 个驱虫香？\n清零后无法用它破坏蜂巢。剧情与获得记录会保留。",
+                    "清空驱虫香",MessageBoxButton.OKCancel,MessageBoxImage.Warning,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
+            }else if(s.Special && !Confirm("提前获得「"+s.Name+"」可能影响剧情，请先手动另存。仍要添加吗？"))return;
+            if(live!=session || !Ready || Held(s)!=was)throw new IOException("背包已变化，请刷新后重试。");
             if(mode==0)live.SetStockCount(s,n,expected);
             else live.Give(new[]{s},n,expected);
             Reload();Say(s.Name+"    现有 "+amounts[s.Id]+" 件。");

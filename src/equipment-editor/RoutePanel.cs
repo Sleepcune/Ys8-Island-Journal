@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -8,18 +9,19 @@ using System.Windows.Threading;
 
 namespace Ys8Gear {
     internal sealed partial class Workshop {
-        readonly CheckBox nativeKey=Check("F11  游戏地图选点 / 跨图");
-        readonly TextBlock routeText=T("",14);
+        readonly CheckBox nativeKey=Check("F11  游戏地图选点");
+        readonly TextBlock routeText=T("",13),guideRoute=T("",14);
         readonly DispatcherTimer routeClock=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(55)};
         Spot pending,departure;
         LiveGear client;
-        DateTime expires,settle;
-        bool keyHeld;
+        DateTime expires,settle,checkAt;
+        bool keyHeld,landCheck,pressed9,pressed10,isReturn;
+        int lastCountdown=-1;
         Window toast;
         readonly DispatcherTimer hideToast=new DispatcherTimer{Interval=TimeSpan.FromSeconds(4)};
         void Notice(string text,bool error=false){
             Say(text,error);
-            if(live==null || !live.InFront())return;
+            if(live==null || !live.Alive || !live.InFront())return;
             if(toast==null){
                 toast=new Window{WindowStyle=WindowStyle.None,ShowActivated=false,ShowInTaskbar=false,Topmost=true,
                     ResizeMode=ResizeMode.NoResize,SizeToContent=SizeToContent.WidthAndHeight,Focusable=false,IsHitTestVisible=false,
@@ -33,114 +35,171 @@ namespace Ys8Gear {
             hideToast.Stop();hideToast.Start();
         }
         void SetupRoute(){
+            // F2 and the destination list work even before the map page is constructed.
             hideToast.Tick+=(s,e)=>{hideToast.Stop();if(toast!=null)toast.Hide();};
             routeClock.Tick+=(s,e)=>RouteTick();
-            nativeKey.Checked+=(s,e)=>routeClock.Start();
+            nativeKey.Checked+=(s,e)=>SetRouteClock();
             nativeKey.Unchecked+=(s,e)=>{try{CancelRoute();}catch(Exception ex){Say(ex.Message,true);}};
-            Closing+=(s,e)=>{try{CancelRoute();}catch(Exception ex){Say(ex.Message,true);e.Cancel=true;}};
+            travelKeys.Checked+=(s,e)=>SetRouteClock();
+            travelKeys.Unchecked+=(s,e)=>SetRouteClock();
             Closed+=(s,e)=>{routeClock.Stop();hideToast.Stop();if(toast!=null)toast.Close();};
+            RouteStatus("");
+        }
+        void SetRouteClock(){
+            bool on=pending!=null || nativeKey.IsChecked==true || travelKeys.IsChecked==true;
+            if(!on){routeClock.Stop();return;}
+            if(!routeClock.IsEnabled){
+                pressed9=BindingKeys.Held(12);pressed10=BindingKeys.Held(13);keyHeld=BindingKeys.Held(14);
+                routeClock.Start();
+            }
+        }
+        void TripActions(){
+            if(storyGo==null)return;
+            BookmarkActions();StoryButtons();ShowHistory();TargetText();DisplayRadar();
+        }
+        void RouteStatus(string text){
+            routeText.Text=guideRoute.Text=text;
+            routeText.Visibility=guideRoute.Visibility=text.Length==0?Visibility.Collapsed:Visibility.Visible;
+            if(routeBanner!=null)routeBanner.Visibility=routeText.Visibility;
+            if(guideCancel!=null)guideCancel.IsEnabled=pending!=null;
+            nativeKey.Content=BindingKeys.Name(14)+"  游戏地图选点";
+            if(desk!=null)desk.RefreshTrip();
         }
         void CancelRoute(){
             if(client!=null && client.Armed && client.Alive)client.ResetRoute();
-            pending=null;client=null;departure=null;routeText.Text="";
-            if(nativeKey.IsChecked!=true)routeClock.Stop();
+            pending=null;client=null;departure=null;landCheck=false;isReturn=false;
+            lastCountdown=-1;RouteStatus("");SetRouteClock();TripActions();
         }
-        void QueueRoute(Spot p){
+        void StopRoute(){
+            if(pending==null)return;
+            bool armed=client!=null && client.Armed;
+            CancelRoute();
+            Notice(armed?"已取消，水晶已还原。":"已取消跨图。");
+        }
+        string Destination(Spot p){
+            var area=catalog.Maps.Get(p.Map).Title;
+            return p.Story!=null?p.Title:p.Id>0?area+" · "+p.Name:area;
+        }
+        void QueueRoute(Spot p,bool back){
             if(pending!=null)throw new IOException("请先取消上一趟跨图。");
+            if(BindingKeys.Code(14)==0)throw new IOException("请先在「快捷键」绑定游戏地图选点键。");
             live.ValidateRoute(p);
             departure=Here();pending=p;client=live;settle=DateTime.MinValue;
-            expires=DateTime.UtcNow.AddMinutes(2);routeClock.Start();
-            routeText.Text="跨图  ·  "+p.Title+"   "+p.Map;
-            Notice("已选 "+p.Title+"  "+p.Map+"。在区域地图对准可移动的蓝色水晶，按 "+BindingKeys.Name(14)+"。");
+            landCheck=false;isReturn=back;lastCountdown=-1;
+            expires=DateTime.UtcNow.AddMinutes(2);SetRouteClock();ShowRoute(DateTime.UtcNow);TripActions();
+            if(pending!=null)Notice("前往"+Destination(p)+"。打开地图，对准「移动」可用的蓝色水晶，按 "+BindingKeys.Name(14)+" 后确认移动。");
+        }
+        void ShowRoute(DateTime now){
+            int seconds=(int)Math.Max(0,Math.Ceiling((expires-now).TotalSeconds));
+            if(lastCountdown==seconds)return;
+            if(!landCheck && !client.Armed && Ready && !client.TravelerAlive()){
+                CancelRoute();Notice("角色已倒下，跨图已取消。标记仍然保留。",true);return;
+            }
+            lastCountdown=seconds;
+            string hint=landCheck?"水晶已还原，等待角色落地":client.Armed?"确认移动，游戏仍显示原水晶名":"对准可移动的蓝色水晶，按 "+BindingKeys.Name(14)+(nativeKey.IsChecked==true?"":"（临时生效）");
+            string step=landCheck?"3/3":client.Armed?"2/3":"1/3";
+            RouteStatus(step+"   "+Destination(pending)+"   ·   "+seconds+" 秒\n"+hint);
+        }
+        // Revert the temporary crystal as soon as the game has copied it. Loading
+        // a map can take far longer. Wait separately and never write a second jump.
+        void CheckRoute(DateTime now){
+            if(client!=live || !client.Alive){CancelRoute();return;}
+            if(client.Armed && !client.MenuOpen){
+                if(settle==DateTime.MinValue)settle=now.AddMilliseconds(1200);
+                if(now<settle)return;
+                client.ResetRoute();landCheck=true;lastCountdown=-1;
+                expires=now.AddSeconds(20);checkAt=now;
+            }
+            if(now>=expires){
+                bool waiting=landCheck,armed=client.Armed;
+                CancelRoute();Notice(waiting?"水晶已还原。未确认到达，请查看游戏位置。":armed?
+                    "跨图已超时，水晶已还原。此时确认会去原水晶，请先取消游戏里的移动。":"跨图等待超时，目标已取消。",true);return;
+            }
+            ShowRoute(now);
+            if(!landCheck || now<checkAt || !Ready)return;
+            checkAt=now.AddMilliseconds(200);
+            Spot here;
+            try{here=live.PlayerSpot();}catch(IOException){return;}
+            if(here==null || here.Map!=pending.Map)return;
+            if(here.Distance(pending)>4 || Math.Abs(here.Z-pending.Z)>3)return;
+            var prev=departure;var target=pending;bool back=isReturn;
+            CancelRoute();RememberTrip(prev,back);
+            if(tabIndex==5){
+                if(desk!=null && desk.Visibility==Visibility.Visible)desk.Observe(true);
+                else RefreshTravel();
+            }
+            Notice("已到达"+Destination(target)+"，水晶已还原。");
         }
         void RouteTick(){
-            bool key=BindingKeys.Held(14);
-            bool hit=key && !keyHeld;
-            keyHeld=key;
+            bool a=BindingKeys.Held(12),b=BindingKeys.Held(13),key=BindingKeys.Held(14);
+            bool save=a&&!pressed9,go=b&&!pressed10,hit=key&&!keyHeld;
+            pressed9=a;pressed10=b;keyHeld=key;
             try{
-                bool front=Ready && live.InFront();
-                if(pending!=null){
-                    if(client!=live || !client.Alive){CancelRoute();return;}
-                    if(client.Armed && !client.MenuOpen){
-                        if(settle==DateTime.MinValue)settle=DateTime.UtcNow.AddMilliseconds(1200);
-                        if(DateTime.UtcNow<settle)return;
-                        client.ResetRoute();
-                        if(Ready){
-                            var here=live.PlayerSpot();
-                            if(here!=null && here.Map==pending.Map){
-                                var prev=departure;CancelRoute();
-                                if(tabIndex==5)RefreshTravel();
-                                origin=prev;Notice("已到达 "+here.Map+"，水晶已还原。");return;
-                            }
-                        }
-                        CancelRoute();Notice("水晶已还原，请核对当前位置。");return;
-                    }
-                    if(DateTime.UtcNow>expires){CancelRoute();Notice("跨图已超时，已取消。");return;}
+                if(pending!=null)CheckRoute(DateTime.UtcNow);
+                if(!(save || go || hit) || !Ready || !live.InFront() || Down(17) || Down(18) || Down(91) || Down(92))return;
+                if(travelKeys.IsChecked==true){
+                    if(save){CapturePlace();return;}
+                    if(go){ReturnMark();return;}
                 }
-                if(!hit || !front || (pending==null && nativeKey.IsChecked!=true) || Down(17) || Down(18) || Down(91) || Down(92))return;
-                if(client!=null && client.Armed){CancelRoute();Notice("已取消跨图，水晶已还原。");return;}
+                if(!hit || (pending==null && nativeKey.IsChecked!=true))return;
+                if(landCheck)return;
+                if(client!=null && client.Armed){StopRoute();return;}
                 var aim=live.Crosshair();
                 if(pending!=null){
                     if(Here().Map!=departure.Map){CancelRoute();throw new IOException("场景已变化，已取消跨图。");}
+                    if(pending.Id!=0 && live.ChestOpened(pending)){CancelRoute();throw new IOException("宝箱已打开，已取消跨图。");}
                     live.ArmRoute(pending,aim);
-                    expires=DateTime.UtcNow.AddSeconds(20);
-                    routeText.Text="已准备  ·  "+pending.Map;
-                    Notice("20 秒内确认移动到 "+pending.Map+"。游戏仍显示原水晶名，再按 "+BindingKeys.Name(14)+" 取消。");return;
+                    expires=DateTime.UtcNow.AddSeconds(20);lastCountdown=-1;ShowRoute(DateTime.UtcNow);
+                    Notice("20 秒内确认移动到"+Destination(pending)+"。游戏仍显示原水晶名，再按 "+BindingKeys.Name(14)+" 取消。");return;
                 }
+                if(aim.Overview)throw new IOException("世界地图仅支持跨图确认，请先选择标记或地点。");
                 if(aim.Box!=null){GoSpot(aim.Box);return;}
-                if(aim.Crystal>=0 && !live.LocalAim(aim))throw new IOException("跨图请先选宝箱或在地点速传选择目标。");
-                if(!live.LocalAim(aim))throw new IOException("请选当前场景地面，跨图请对准宝箱或从工坊选择。");
+                if(!live.LocalAim(aim))throw new IOException("跨图请先选标记、宝箱或地点。");
                 var at=Here();
-                var mesh=at.Map==region && terrain.Faces.Count>0?terrain.Faces:Terrain.Load(catalog.Root,at.Map);
+                var mesh=ChartFor(at.Map);
                 var zs=Terrain.Levels(mesh,aim.X,aim.Y);
                 if(zs.Count==0)throw new IOException("准星下没有地面，请移向平台内部。");
-                if(zs.Count>1 && zs.Any(z=>Math.Abs(z-at.Z)>1.8)){
+                if(zs.Count>1){
                     SelectPage(5);ChooseGround(aim.X,aim.Y);
-                    Notice("这里有多层地面。请在工坊选择落点高度，再点传送。");return;
+                    Notice("有多层地面。请在修改器地图页选择高度，再点传送。");return;
                 }
-                if(live.Crosshair().Menu!=aim.Menu)throw new IOException("地图已关闭。");
-                TravelTo(new Spot(0,"准星",at.Map,"",aim.X,aim.Y,zs.OrderBy(z=>Math.Abs(z-at.Z)).First()));
-                Notice("已传送，关闭地图查看。");
+                var to=new Spot(0,"准星",at.Map,"",aim.X,aim.Y,zs[0]);
+                Landing.CheckGround(mesh,to);
+                var again=live.Crosshair();
+                if(again.Menu!=aim.Menu || again.Page!=aim.Page || !live.LocalAim(again) ||
+                    Math.Abs(again.X-aim.X)>.1 || Math.Abs(again.Y-aim.Y)>.1)throw new IOException("准星已移动，请重新选点。");
+                TravelChecked(to,true);
             }catch(Exception ex){Notice(ex.Message,true);}
+        }
+        List<FloorFace> ChartFor(string code){
+            return region==code && terrain.Faces.Count>0?terrain.Faces:Terrain.Load(catalog.Root,code);
         }
         void GoSpot(Spot t){
             if(t==null)throw new IOException("请先选择目的地。");
             var at=Here();
             if(pending!=null)throw new IOException("请先取消已有跨图目标。");
-            if(t.Id!=0 && live.ChestOpened(t))throw new IOException("这个宝箱已经打开。");
-            var faces=region==t.Map && terrain.Faces.Count>0?terrain.Faces:Terrain.Load(catalog.Root,t.Map);
-            Spot to=t;
-            if(t.Id!=0)to=Landing.Near(t,faces);
-            else{
-                var levels=Terrain.Levels(faces,t.X,t.Y).Where(z=>Math.Abs(z-t.Z)<2).OrderBy(z=>Math.Abs(z-t.Z)).ToArray();
-                if(levels.Length==0)throw new IOException("目的地附近没有可用地面。");
-                to=new Spot(0,t.Title,t.Map,t.Page,t.X,t.Y,levels[0]);
-            }
+            if(t.Type=="标记"){TravelTo(t);return;}
+            var mesh=ChartFor(t.Map);
+            var to=Landing.ForPlace(t,mesh);
             if(Here().Map!=at.Map)throw new IOException("地图已切换。");
-            if(t.Map!=at.Map){QueueRoute(to);return;}
-            if(TravelTo(to))
-            Notice(t.Id>0?"已传送到宝箱附近，请自行开箱。":"已传送到 "+t.Title);
+            TravelTo(to);
         }
         void UpdateBoxes(){
             if(!Ready || region==""){terrain.Boxes=new Spot[0];return;}
-            var list=Spot.Boxes.Where(b=>b.Map==region && !live.ChestOpened(b)).ToArray();
+            var status=live.OpenChests();
+            var list=Spot.Boxes.Where(b=>b.Map==region && !status.Contains(b.Id) && live.BoxVisible(b)).ToArray();
+            if(terrain.Goal!=null && terrain.Goal.Id>0 && status.Contains(terrain.Goal.Id))ClearGoal();
             if(terrain.Boxes.SequenceEqual(list))return;
             terrain.Boxes=list;DisplayRadar();
             terrain.InvalidateVisual();
         }
         void ChooseBox(Spot t){
             try{
+                if(t.Map!=Here().Map)throw new IOException("场景已切换，请重新选择。");
                 if(live.ChestOpened(t)){UpdateBoxes();throw new IOException("这个宝箱已开。");}
                 var p=Landing.Near(t,terrain.Faces);SelectTravel(p);
                 Say(t.Name+"   ·   已选箱旁地面，点「传送到此」。");
-            }catch(Exception e){terrain.Goal=null;layers.ItemsSource=null;TargetText();terrain.InvalidateVisual();Say(e.Message,true);}
-        }
-        void NearestBox(){
-            RefreshTravel();UpdateBoxes();
-            var at=Here();
-            var box=terrain.Boxes.OrderBy(p=>Math.Pow(p.Distance(at),2)+Math.Pow(p.Z-at.Z,2)).FirstOrDefault();
-            if(box==null)throw new IOException("当前场景没有已收录的未开宝箱。");
-            ChooseBox(box);terrain.FocusPlace(box);DisplayRadar();
+            }catch(Exception e){ClearGoal();Say(e.Message,true);}
         }
     }
 }

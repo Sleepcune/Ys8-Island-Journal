@@ -65,12 +65,23 @@ namespace Ys8Gear {
         foreach(int id in list)if(Obtained(s,id))got++;
         return title+" "+got+" / "+list.Length;
     }
+    // Variants share an entry. Combine their note bits once per person.
+    static int Notes(IslandSave s,int i){
+        int value=0;
+        for(int k=1;k<ParentEntry.Length;k++){
+            if(k!=i && ParentEntry[k]!=i)continue;
+            int mask=(s.Get(6855+k/6)>>(5*(k%6)))&31;
+            if((mask&1)!=0)value|=mask;
+        }
+        return value;
+    }
     static string Notebook(IslandSave s){
         int found=0,required=0;
         for(int i=1;i<NoteCount.Length;i++){
             int parent=ParentEntry[i],count=NoteCount[parent<0?i:parent];
-            if(parent<0)required+=1+count;
-            int bits=(s.Get(6855+i/6)>>(5*(i%6)))&31;
+            if(parent>=0)continue;
+            required+=1+count;
+            int bits=Notes(s,i);
             if((bits&1)==0)continue;
             for(int j=0;j<=count;j++)if((bits&(1<<j))!=0)found++;
         }

@@ -13,7 +13,7 @@ namespace Ys8Gear {
     internal static DrawingImage Art(int theme=0){
         var group=new DrawingGroup();
         using(var dc=group.Open()){
-            dc.PushClip(new RectangleGeometry(new Rect(0,0,952,142),19,19));
+            dc.PushClip(new RectangleGeometry(new Rect(0,0,952,142),14,14));
             dc.DrawRectangle(theme==2?Fade("FFA586","FFE5AB",87):theme==1?Fade("B7F1E5","F2FAD7",87):Fade("A9DDEB","FFF4CE",87),null,new Rect(0,0,952,142));
             dc.DrawEllipse(Ink("FFF6DB"),null,new Point(684,56),29,29);
             Path(dc,"B5FFFFFF","M425,41 Q452,26 475,31 Q485,25 502,29 Q526,12 548,25 Q577,23 593,33 L644,36 573,38 513,36 546,41Z M736,26 L753,23 Q767,12 787,19 Q808,0 838,13 L879,16 824,19 835,23Z");

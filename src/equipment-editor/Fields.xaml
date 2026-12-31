@@ -13,7 +13,7 @@
                             <Setter TargetName="row" Property="Background" Value="#EDF7FA"/>
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="row" Property="Background" Value="#CFEFEE"/>
+                            <Setter TargetName="row" Property="Background" Value="#D9F0EC"/>
                             <Setter Property="TextElement.FontWeight" Value="SemiBold"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -21,6 +21,34 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <DataTemplate x:Key="AtlasEntry">
+        <Grid ToolTip="{Binding Title}">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+            <TextBlock Text="{Binding Title}" FontSize="14" Foreground="#163F52" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"/>
+            <TextBlock Grid.Column="1" Text="{Binding Tag}" FontSize="13" Foreground="#0A7475"/>
+            <TextBlock Grid.ColumnSpan="2" Grid.Row="1" Text="{Binding Note}" FontSize="12.5" Foreground="#517282" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+        </Grid>
+    </DataTemplate>
+    <DataTemplate x:Key="ProgressLine">
+        <Grid ToolTip="{Binding Note}">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="64"/></Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock x:Name="name" Text="{Binding Title}" Foreground="#183F51" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding Note}" Foreground="#58717D" FontSize="13" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+            <Border x:Name="mark" Grid.Column="1" VerticalAlignment="Center" CornerRadius="6" Padding="5,4" Background="#EEF4F5">
+                <TextBlock x:Name="state" Text="{Binding Tag}" Foreground="#496D7B" FontSize="13" HorizontalAlignment="Center"/>
+            </Border>
+        </Grid>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Active}" Value="True">
+                <Setter TargetName="name" Property="Foreground" Value="#056963"/>
+                <Setter TargetName="mark" Property="Background" Value="#08736E"/>
+                <Setter TargetName="state" Property="Foreground" Value="White"/>
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
     <Style TargetType="CheckBox">
         <Setter Property="Foreground" Value="#234C63"/>
         <Setter Property="Cursor" Value="Hand"/>
@@ -63,15 +91,15 @@
         <Setter Property="Height" Value="35"/>
         <Setter Property="Padding" Value="11,1,8,1"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
-        <Setter Property="BorderBrush" Value="#B0D3E5"/>
+        <Setter Property="BorderBrush" Value="#BFCDD4"/>
         <Setter Property="Foreground" Value="#124363"/>
         <Setter Property="Background" Value="#FBFEFF"/>
         <Style.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="BorderBrush" Value="#5AA9CA"/>
+                <Setter Property="BorderBrush" Value="#598F9B"/>
             </Trigger>
             <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                <Setter Property="BorderBrush" Value="#0088B8"/>
+                <Setter Property="BorderBrush" Value="#147D7A"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Foreground" Value="#708CA0"/>

@@ -146,7 +146,7 @@ namespace Ys8Gear
                 Check(live.Inspect(1).Weapon==38 && lead.Matches(live.Inspect(0)),"equip reserve teammate");
                 live.EquipWeapon(weapons[32],rapier.Who,rapier);
                 Check(start.Matches(live.Inspect(1)),"undo reserve weapon");
-                if(args.Length==3)Preview(live,args);
+                if(args.Length>=3)Preview(live,args);
                 var low=start.Copy();
                 low.SetProgress(0);
                 Check(Refused(()=>live.CommitHero(start,low,false,null)) && start.Matches(live.Inspect(1)),"reject unsafe HP reduction");
@@ -185,6 +185,7 @@ namespace Ys8Gear
             init.SetValue(live,Activator.CreateInstance(init.FieldType));
             Field(live,"factor",1);
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
             var cat=new Catalog(args[0]);
             Field(live,"Items",cat.Items.ToList());
             Field(live,"disk",cat.Items.ToDictionary(g=>g.Id));
@@ -247,10 +248,113 @@ namespace Ys8Gear
             ((System.Collections.Generic.Dictionary<int,string>)Get(editor,"sessionDrafts")).Clear();
             Field(editor,"live",null);
             editor.Finish();editorHost.Close();
-            WorkshopTests(live,cat,Path.GetDirectoryName(args[1]));
+            WorkshopTests(live,cat,Path.GetDirectoryName(args[1]),args.Length>3?args[3]:cat.Root);
             app.Shutdown();
         }
-        static void WorkshopTests(LiveGear live,Catalog cat,string dest){
+        static void OfflineTests(Catalog cat,string dir){
+            byte[] before=File.ReadAllBytes(Path.Combine(dir,"savedata.dat"));
+            var w=new Workshop(cat,8,false,true){ShowActivated=false,ShowInTaskbar=false,
+                WindowStartupLocation=WindowStartupLocation.Manual,Left=-8000,Top=-8000};
+            w.Show();w.UpdateLayout();
+            var panel=(Workshop.ProgressDesk)Get(w,"offlineDraft");
+            Check(panel!=null && panel.draft!=null && Get(w,"live")==null &&
+                !((System.Windows.Threading.DispatcherTimer)Get(w,"poll")).IsEnabled,"offline window does not connect or poll");
+            panel.Tab(3);
+            var book=(ListBox)Get(panel,"list");
+            var search=(TextBox)Get(panel,"search");
+            var kind=(ComboBox)Get(panel,"kind");
+            Check(book.Items.Count==36,"editable achievement filter");
+            kind.SelectedIndex=3;
+            Check(book.Items.Count==18,"read-only achievement filter");
+            kind.SelectedIndex=1;
+            Check(book.Items.Count==54,"all achievement rows");
+            panel.Browse(11);
+            Check(book.Items.Count==10 && !panel.Pending,"rescue checklist is read only");
+            panel.Browse(0);panel.Browse(13);
+            Check(book.Items.Count==38 && !panel.Pending,"village checklist is read only");
+            panel.Browse(0);panel.Browse(35);
+            Check(book.Items.Count==11 && !panel.Pending,"past checklist includes the counted quests only");
+            panel.Browse(0);panel.Browse(2);
+            w.UpdateLayout();
+            int all=book.Items.Count;
+            if(all>=15){
+                var row=(Workshop.ProgressDesk.ChoiceLine)book.Items[all-2];
+                book.SelectedItem=row;book.ScrollIntoView(row);w.UpdateLayout();
+                var items=book.ItemsSource;
+                Call(panel,"Activate",row);w.UpdateLayout();
+                Check(row.Active && items==book.ItemsSource && ReferenceEquals(row,book.SelectedItem) &&
+                    book.ItemContainerGenerator.ContainerFromItem(row)!=null,"toggle row in place with focus and viewport preserved");
+                Call(panel,"Activate",row);
+                search.Text="剑";
+                if(book.Items.Count>=2 && book.Items.Count<all){
+                    panel.ChooseVisible(true,true);
+                    Check(panel.draft.RecordCount==book.Items.Count-1,"choose only matched records, leave exactly one");
+                    panel.Simulate();
+                    Check(Get(panel,"verified")!=null,"record selection reads back without exporting");
+                }
+            }
+            panel.Reset();
+            Check(!panel.Pending && Get(panel,"verified")==null && book.Items.Count==36,"reset clears proof and selects original");
+            panel.Tab(2);
+            var watch=Stopwatch.StartNew();
+            while(panel.atlas==null && watch.ElapsedMilliseconds<8000){
+                w.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{}));
+                System.Threading.Thread.Sleep(5);
+            }
+            Check(panel.atlas!=null && panel.draft.Score!=null,"load offline survey");
+            panel.ViewRegion("PAGE_MP230x");
+            var map=(Workshop.IslandDesk)Get(w,"desk");
+            WaitForWorld(map,()=>map.ground.ShowingPaper && map.detail && !map.loading);
+            Check(map.ground.Highlight && !map.survey.Live && map.ground.Uncharted!=null &&
+                  map.ground.Uncharted.Length==164-map.survey.Score.Hits["PAGE_MP230x"],"direct region opens on original with missing cells");
+            map.Back();
+            map.filter.SelectedItem="未开宝箱";w.UpdateLayout();
+            var allRooms=map.index.Rooms.Values;
+            var unopened=allRooms.SelectMany(r=>r.Boxes).Where(p=>!map.survey.Open.Contains(p.Id)).ToArray();
+            var chestList=map.rooms.Items.Cast<Workshop.IslandDesk.Entry>().ToArray();
+            Check(chestList.Length==unopened.Length && chestList.Select(x=>x.Place.Id).Distinct().Count()==unopened.Length,
+                "unopened filter lists individual rewards without duplicate flags");
+            var query=(TextBox)Get(map,"search");
+            var repeat=unopened.GroupBy(p=>p.RewardLabel).OrderByDescending(g=>g.Count()).FirstOrDefault();
+            if(repeat!=null){
+                query.Text=repeat.Key;
+                Check(repeat.All(p=>map.rooms.Items.Cast<Workshop.IslandDesk.Entry>().Any(e=>e.Place.Id==p.Id)),
+                    "reward search keeps every repeated item, even inside the same area");
+                query.Text=repeat.First().Id.ToString();
+                Check(map.rooms.Items.Cast<Workshop.IslandDesk.Entry>().Any(e=>e.Place.Id==repeat.First().Id),"chest number searches the selected filter");
+                query.Clear();
+            }
+            map.filter.SelectedItem="已访未开";w.UpdateLayout();
+            var visitedChests=unopened.Where(p=>(p.Map==map.survey.Here || map.survey.Visited.Contains(p.Map)) && !map.survey.Hidden.Contains(p.Id));
+            Check(visitedChests.Select(p=>p.Id).OrderBy(x=>x).SequenceEqual(
+                map.rooms.Items.Cast<Workshop.IslandDesk.Entry>().Select(e=>e.Place.Id).OrderBy(x=>x)),
+                "visited-only filter excludes gated, opened and unvisited chests");
+            map.filter.SelectedItem="探索未满";w.UpdateLayout();
+            var forest=map.rooms.Items.Cast<Workshop.IslandDesk.Entry>().FirstOrDefault(x=>x.Room.Zone.Page=="PAGE_MP230x");
+            if(forest!=null){
+                map.rooms.SelectedItem=forest;map.Enter();
+                WaitForWorld(map,()=>map.ground.ShowingPaper && map.detail && !map.loading);
+                Check(map.ground.Highlight && map.nextGap.IsEnabled,"unfinished region opens a layer containing missing cells");
+                map.FocusGap(1);
+                Check(!map.record.IsVisible && !map.go.IsEnabled && map.ground.SurveyFocus.HasValue,"offline gap navigator never enables travel");
+            }
+            Call(map,"OpenExploration");
+            var target=(TextBox)Get(panel,"target");
+            target.Text="100.1";
+            Check(!((Button)Get(panel,"export")).IsEnabled && !((Button)Get(panel,"simulate")).IsEnabled,"bad percentage blocks simulation and export");
+            target.Text="100";panel.inputs[ProgressField.Clock].Text=ProgressField.ClockField.Read(before)==540000?"06:00:00":"05:00:00";
+            panel.Simulate();Check(Get(panel,"verified")!=null,"valid replacement enables dry run");
+            panel.PreviewMap();var world=(Workshop.IslandDesk)Get(w,"desk");
+            WaitForWorld(world,()=>world.survey!=null && world.island.Image!=null);
+            Check(world.index==panel.atlas && !world.survey.Live && world.survey.Score.Total==SurveyGrid.Total &&
+                ((SaveChoice)world.sources.SelectedItem).Snapshot!=null,"same index, preview score from generated bytes");
+            Call(world,"OpenExploration");
+            Check(panel.IsVisible && panel.Pending && panel.draft.Changes.ContainsKey(ProgressField.Clock),"return from map preserves draft");
+            panel.Reset();w.Close();
+            Check(before.SequenceEqual(File.ReadAllBytes(Path.Combine(dir,"savedata.dat"))) &&
+                !Directory.Exists(Path.Combine(cat.Root,@"Ys8-ModProject\equipment\progress-copies")),"simulation creates no export or source changes");
+        }
+        static void WorkshopTests(LiveGear live,Catalog cat,string dest,string saves){
             string root=Path.Combine(dest,"qa-"+Guid.NewGuid().ToString("N"));
             string dir=Path.Combine(root,@"savedata\steamsave\data0001");
             Directory.CreateDirectory(dir);
@@ -263,10 +367,10 @@ namespace Ys8Gear
                         Math.Abs(pos.Z-box.Z)<=1.45 && Terrain.Levels(sceneMesh,pos.X,pos.Y).Any(z=>Math.Abs(z-pos.Z)<.001))eligible++;
                 }
             }
-            Check(eligible==320,"all chest landings grounded 320/320");
+            Check(eligible==329,"all chest landings grounded 329/329");
             Directory.CreateDirectory(Path.Combine(root,"inc"));Directory.CreateDirectory(Path.Combine(root,@"text\ja"));
             foreach(string file in new[]{@"text\ja\timeatk.csv",@"inc\scr_inc.h"})File.Copy(Path.Combine(cat.Root,file),Path.Combine(root,file));
-            var files=Directory.GetDirectories(Path.Combine(cat.Root,@"savedata\steamsave"),"data????").Where(x=>File.Exists(Path.Combine(x,"savedata.dat"))).OrderByDescending(x=>File.GetLastWriteTime(Path.Combine(x,"savedata.dat"))).ToArray();
+            var files=Directory.GetDirectories(Path.Combine(saves,@"savedata\steamsave"),"data????").Where(x=>File.Exists(Path.Combine(x,"savedata.dat"))).OrderByDescending(x=>File.GetLastWriteTime(Path.Combine(x,"savedata.dat"))).ToArray();
             foreach(string folder in files){
                 var data=new IslandSave(folder);
                 var full=data.Build(true,true,true,true,true,new System.Collections.Generic.Dictionary<int,int>{{1205,2}});
@@ -276,8 +380,18 @@ namespace Ys8Gear
             Check(files.Length>0,"old save checksum, map, fish, boxes, supplies and unchanged retry snapshot x "+files.Length);
             foreach(string name in new[]{"savedata.dat","icon0.jpg","info.txt"})File.Copy(Path.Combine(files[0],name),Path.Combine(dir,name));
             Directory.CreateDirectory(Path.Combine(root,@"text\ja"));
-            Directory.CreateDirectory(Path.Combine(root,@"map\mp1304"));
-            File.Copy(Path.Combine(cat.Root,@"map\mp1304\mp1304.it3"),Path.Combine(root,@"map\mp1304\mp1304.it3"));
+            foreach(string part in new[]{@"map\entry\mp2302.ent",@"map\entry\mp2303.ent",@"script\mp1201.scp",@"inc\flag.h",@"text\ja\mapname.csv",@"text\ja\mapmstbl.csv",
+                    @"visual\map\mp_world.itp",@"visual\map\wmaparea.it3",@"text\mapmmsr.dat",@"text\ja\mapainfo.csv",@"text\ja\maprange.csv",
+                    @"text\ja\minimap.csv",@"text\ja\mapopen.csv",@"map\minimap\mp120x.it3",@"map\minimap\mp230x.it3",@"map\minimap\mp130x.it3",
+                    @"visual\map\am_120x.itp",@"visual\map\am_230x.itp",@"visual\map\am_130x1.itp",@"visual\map\am_130x2.itp"}){
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root,part)));
+                File.Copy(Path.Combine(cat.Root,part),Path.Combine(root,part));
+            }
+            foreach(string code in new[]{"mp1304","mp1201","mp2302","mp2303"}){
+                var folder=Path.Combine("map",code);
+                Directory.CreateDirectory(Path.Combine(root,folder));
+                foreach(string ext in new[]{".arg",".it3"})File.Copy(Path.Combine(cat.Root,folder,code+ext),Path.Combine(root,folder,code+ext));
+            }
             int matches=0;
             foreach(var folder in files){
                 var bytes=File.ReadAllBytes(Path.Combine(folder,"savedata.dat"));
@@ -293,7 +407,7 @@ namespace Ys8Gear
             var real=cat.Root;
             foreach(string csv in new[]{"fish","quest","drchara","item","monslib"})File.Copy(Path.Combine(real,@"text\ja",csv+".csv"),Path.Combine(root,@"text\ja",csv+".csv"));
             var latest=new IslandSave(files.Where(x=>!x.EndsWith("0255")).OrderByDescending(x=>File.GetLastWriteTime(Path.Combine(x,"savedata.dat"))).First());
-            var steam=new AchievementCache(real);
+            var steam=new AchievementCache(saves);
             Console.WriteLine("Steam "+steam.Count+" "+steam.Status);
             var oldKeys=BindingKeys.Parse("17 117 118 113 0 0 0 0");
             Check(oldKeys.Length==25 && oldKeys[8]==0 && oldKeys[3]==113 && oldKeys[15]==32,"legacy eight keys retain priority");
@@ -345,8 +459,8 @@ namespace Ys8Gear
             var hints=Enumerable.Range(1,54).Select(n=>Voyage.Hint(latest,n)).ToList();
             Console.WriteLine("save hints "+hints.Count(x=>x!=Voyage.CacheOnly)+" "+hints[12]);
             Check(hints.Count(x=>x!=Voyage.CacheOnly)==54 && hints[35].Contains("/ 10"),"story and activity hints distinguished from cache");
-            Check(hints[8].Contains("/ 300") && hints[28].Contains("540,000"),"distance and play counter goals");
-            Check(steam.Results.Count==0 || !steam.Changed(real),"unchanged Steam cache uses metadata only");
+            Check(hints[8].Contains("/ 300") && hints[28].Contains("05:00:00"),"distance and play counter goals");
+            Check(steam.Results.Count==0 || !steam.Changed(saves),"unchanged Steam cache uses metadata only");
             Check(Voyage.Titles.Length==54 && (steam.Results.Count==54 || steam.Results.Count==0),"Steam schema and offline fallback");
             Check(new AchievementCache(root).Results.Count==0,"absent cache not treated as locked");
             Check(Voyage.People(root,latest,false).Count==28 && Voyage.People(root,latest,true).Count==10,"friend and rescue mapping");
@@ -365,6 +479,7 @@ namespace Ys8Gear
             string backup45=Archive45.Copy(root,dir,false);
             Check(Archive45.Check(backup45).Raw.SequenceEqual(new IslandSave(dir).Raw) && Archive45.Copy(root,dir,true)==null,"vault verifies all parts and deduplicates");
             Field(cat,"Root",root);
+            OfflineTests(cat,dir);
             var source=new IslandSave(dir);
             var copy=source.Build(true,true,true,true,true,new System.Collections.Generic.Dictionary<int,int>{{1224,2}});
             var annotations=Enumerable.Range(0,1600).Select(i=>0xc1b0+36*i).ToArray();
@@ -422,10 +537,17 @@ namespace Ys8Gear
             var berry=Stock.ById[530];
             live.SetStockCount(berry,57,seen);
             HashSet<int> locks;
-            var snapStock=live.StockView(out locks);
+            var lastStock=live.StockFrame();
+            var snapStock=LiveGear.StockView(lastStock,out locks);
+            var copyStock=(byte[])lastStock.Clone();
+            copyStock[4340]^=1;
+            Check(LiveGear.SameStock(lastStock,copyStock),"ignore unrelated state between stock sections");
+            copyStock[0x22c92-0x20f34+530/4]^=(byte)(1<<((530%4)*2));
+            Check(!LiveGear.SameStock(lastStock,copyStock),"detect changed obtained flags even at same quantity");
             Check(snapStock[530]==57 && !locks.Contains(530),"set absolute creates and flags");
             Check(Refused(()=>live.SetStockCount(berry,30,seen)) && Refused(()=>live.SetStockCount(berry,0,snapStock)) && Refused(()=>live.SetStockCount(berry,100,snapStock)),"absolute rejects stale, zero, over limit");
             live.SetStockCount(berry,12,snapStock);
+            Check(!LiveGear.SameStock(lastStock,live.StockFrame()) && snapStock[530]==57,"inventory poll preserves stale-write protection");
             Check(live.StockCounts()[530]==12,"absolute reduction");
             live.UndoWorkshop();
             Check(live.StockCounts()[530]==57,"undo absolute");
@@ -456,10 +578,11 @@ namespace Ys8Gear
             var check=new byte[raw.Length];
             Marshal.Copy(new IntPtr(location),check,0,check.Length);
             Check(raw.SequenceEqual(check),"boost rollback");
-            AdventureTests(live,source,raw,location,files[0]);
+            AdventureTests(live,source,raw,location,real);
             var w=new Workshop(cat){ShowActivated=false,ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=-8000,Top=-8000};
             Field(w,"live",live);
             w.Show();
+            ((System.Windows.Threading.DispatcherTimer)Get(w,"poll")).Stop();
             Check(((Grid[])Get(w,"slots"))[5].Children.Count==0,"map is lazy");
             string compat;
             Check(Workshop.LocalCheck(real,out compat).Contains("程序匹配") && !compat.Contains(real) && !compat.Contains(Environment.UserName),"public compatibility check does not expose username or path");
@@ -539,10 +662,12 @@ namespace Ys8Gear
             Call(w,"SelectPage",0);w.UpdateLayout();
             Check(((ScrollViewer)w.Content).ScrollableHeight<2,"default workshop fits viewport");
             Check(((ListBox)Get(w,"goods")).ActualHeight<730,"inventory is constrained");
-            var journey=new Workshop.Journey(w,real);
+            // Use the test root with its own slot copies and quest tables.
+            // SaveSandbox is a read-only source and need not contain game assets.
+            var journey=new Workshop.Journey(w,root);
             var journeyHost=TestHost(journey,985,732);
             journeyHost.Show();
-            if(((ComboBox)Get(journey,"slot")).Items.Count>files.Length)((ComboBox)Get(journey,"slot")).SelectedIndex=1;
+            if(((List<string>)Get(journey,"paths"))[0]=="@")((ComboBox)Get(journey,"slot")).SelectedIndex=1;
             for(int j=0;j<10;j++){
                 journey.Go(j);
                 if(j==1 || j==8)Render(journeyHost,Path.Combine(dest,"page"+j+".png"));
@@ -585,6 +710,15 @@ namespace Ys8Gear
             bagMode.SelectedIndex=0;
             bagSearch.Text="驱虫剂";
             Check(((Stock[])Get(w,"filtered")).Single().Id==580,"search alternative item name");
+            var incense=Stock.ById[580];
+            live.SetStockCount(incense,3,live.StockCounts());
+            Call(w,"ReadStock",false);
+            Check(((TextBlock)Get(w,"stockInfo")).Text.Contains("0 至 99") && incense.Special,"incense edit hint and batch protection");
+            ((TextBox)Get(w,"amount")).Text="1";
+            Call(w,"WriteItem",0);
+            Check(live.StockCounts()[580]==1,"incense UI lowers without generation prompt");
+            Call(w,"Undo");
+            Check(live.StockCounts()[580]==3,"incense UI undo restores three");
             bagSearch.Text="530";
             ((TextBox)Get(w,"amount")).Text="32";
             Call(w,"WriteItem",0);
@@ -699,7 +833,7 @@ namespace Ys8Gear
             Check(Refused(()=>source.Build(false,false,false,false,false,new System.Collections.Generic.Dictionary<int,int>{{1225,1}})),"reject unrelated flag");
             Call(w,"SelectPage",4);
             var points=(System.Collections.Generic.List<Spot>)Get(w,"places");
-            Check(points.Count(p=>p.Type=="宝箱")==320 && points.Count(p=>p.Type=="传送点")>=60,"guide catalog");
+            Check(points.Count(p=>p.Type=="宝箱")==329 && points.Count(p=>p.Type=="传送点")>=60,"guide catalog");
             ((TextBox)Get(w,"keyword")).Text="七色瀑布";
             Check(((ListBox)Get(w,"targets")).Items.Count>0 && ((TextBlock)Get(w,"via")).Text.Contains("珊瑚林"),"found landmark and nearby crystals");
             Render(w,Path.Combine(dest,"guide.png"));
@@ -707,6 +841,7 @@ namespace Ys8Gear
             atlas.ShowActivated=false;atlas.ShowInTaskbar=false;atlas.Show();
             var frame=(DockPanel)((Border)atlas.Content).Child;
             var atlasMap=(MapPanel)frame.Children[2];
+            PumpPaper(atlasMap);
             atlasMap.Pick(-74.23,14.74);
             Check(atlasMap.Goal!=null && atlasMap.Goal.Map=="mp1304","preview floor selected");
             atlasMap.Pick(-9000,-9000);
@@ -714,8 +849,9 @@ namespace Ys8Gear
             atlasMap.Pick(-74.23,14.74);
             Render(atlas,Path.Combine(dest,"atlas.png"));
             Check(atlas.IsLoaded,"area preview opens");atlas.Close();
-            Call(w,"SelectPage",5);
+            Call(w,"SelectPage",5);Call(w,"ShowIsland",false);
             var panel=(MapPanel)Get(w,"terrain");
+            PumpPaper(panel);
             Check(panel.Faces.Count>100 && panel.Player.Map=="mp1304","map terrain loaded");
             Call(w,"ChooseGround",-74.23,14.74);
             var layers=(ComboBox)Get(w,"layers");
@@ -751,17 +887,319 @@ namespace Ys8Gear
             Marshal.WriteInt32(new IntPtr(base45+0x2c6a10+first45*4),0x200000);
             Call(w,"HuntNext",true);
             Check((int)Get(w,"waitingBox")!=first45,"continue to next unopened box");
+            RouteTests(w,cat,live,dest);
             Field(w,"live",null);
             w.Close();
         }
-        static void AdventureTests(LiveGear live,IslandSave source,byte[] initial,long location,string realFolder){
+        // Synthetic player, menu and crystal table in this test process. No game or real saves are written.
+        static void RouteTests(Workshop w,Catalog cat,LiveGear live,string dest){
+            long addr=(long)Get(live,"module"),owner=addr+0x500000,table=addr+0x700000,strings=table+90*80;
+            long menu=addr+0x710000,icon=owner+0x22f84;
+            var module=new IntPtr(addr);
+            var state=new IntPtr(owner);
+            var row=new IntPtr(table);
+            var screen=new IntPtr(menu);
+            Action<Spot> stand=p=>{
+                var path=System.Text.Encoding.ASCII.GetBytes("map/"+p.Map+"/"+p.Map+".arg\0");
+                Marshal.Copy(path,0,new IntPtr(owner+0x1cb5),path.Length);
+                Marshal.WriteInt32(state,0x1df4,0);
+                Marshal.Copy(new[]{(float)p.X,(float)p.Y,(float)p.Z},0,new IntPtr(addr+0x1400),3);
+                var area=cat.Maps.Get(p.Map);
+                Marshal.WriteInt32(state,0x20c,area.Scene);Marshal.WriteInt32(state,0x210,area.PageId);
+            };
+            var village=cat.Maps.Places.First(p=>p.Type=="传送点" && p.Map=="mp1201");
+            var jungle=cat.Maps.Places.First(p=>p.Type=="传送点" && p.Map=="mp2303");
+            var orig=System.Text.Encoding.ASCII.GetBytes("map/mp1201/mp1201.arg\0");
+            var coords=new[]{(float)village.X,(float)village.Y,(float)village.Z};
+            Marshal.WriteInt64(module,0x4f9ba0,table);
+            Marshal.WriteInt64(module,0x4f9ba8,strings);
+            Marshal.WriteInt32(row,0,1);Marshal.WriteInt32(row,12,243);Marshal.WriteInt32(row,44,12);
+            Marshal.Copy(coords,0,new IntPtr(table+20),3);Marshal.Copy(orig,0,new IntPtr(strings+12),orig.Length);
+            var manifest=new byte[1600*36];Marshal.Copy(manifest,0,new IntPtr(icon),manifest.Length);
+            Marshal.WriteInt64(state,0x1e10,menu);
+            foreach(int at in new[]{0x9c,0x238,0x23c})Marshal.WriteInt32(screen,at,243);
+            Marshal.Copy(new float[]{40,1417,40,1417,1,1,0,0},0,new IntPtr(menu+0xe4),8);
+            Marshal.WriteInt32(screen,0x248,2);Marshal.WriteInt64(screen,0x250,icon);
+            Marshal.Copy(new int[]{13,40,-1417,243,0,0,0,12,1},0,new IntPtr(icon),9);
+            var init=typeof(LiveGear).GetField("route",BindingFlags.NonPublic|BindingFlags.Instance);
+            init.SetValue(live,Activator.CreateInstance(init.FieldType));
+            stand(village);
+            Check(Refused(()=>live.ValidateRoute(jungle)),"reject a route to a scene with no visit record");
+            Marshal.Copy(new int[]{13,64,70,261,0,0,0,32,18},0,new IntPtr(icon+36),9);
+            live.ValidateRoute(jungle);
+            var hpCell=new IntPtr((long)Get(live,"leader")+0x1088);
+            int hpBits=Marshal.ReadInt32(hpCell);
+            Marshal.WriteInt32(hpCell,0);
+            try{
+                Check(Refused(()=>live.ValidateRoute(jungle)) && Refused(()=>live.Jump(village)) && !live.Armed,
+                    "defeated leader cannot travel locally or queue an inter-map route");
+            }finally{Marshal.WriteInt32(hpCell,hpBits);}
+            Check(live.Crosshair().Crystal==1,"match blue crystal by map page and cursor");
+            foreach(int i in Voyage.BusyFlags.Concat(new[]{479,537}).Distinct()){
+                Marshal.WriteInt32(module,0x2c6a10+4*i,1);
+                Check(Refused(()=>live.ValidateRoute(jungle)),"block unsafe travel flag "+i);
+                Marshal.WriteInt32(module,0x2c6a10+4*i,0);
+            }
+            Func<bool> restored=()=>{
+                var path=new byte[orig.Length];var vec=new float[3];
+                Marshal.Copy(new IntPtr(strings+12),path,0,path.Length);
+                Marshal.Copy(new IntPtr(table+20),vec,0,vec.Length);
+                return !live.Armed && path.SequenceEqual(orig) && vec.SequenceEqual(coords);
+            };
+            Marshal.WriteInt32(screen,0x9c,0);
+            var overview=live.Crosshair();
+            Check(overview.Overview && overview.Crystal==1 && !live.LocalAim(overview),"world view accepts a registered blue crystal, not local ground");
+            live.ArmRoute(jungle,overview);live.ResetRoute();
+            Check(restored(),"restore borrowed crystal from world view");
+            Marshal.WriteInt32(screen,0x248,1);
+            Check(Refused(()=>live.Crosshair()) && restored(),"reject world view ground and inactive icons without patching");
+            Marshal.WriteInt32(screen,0x248,2);Marshal.WriteInt32(screen,0x9c,243);
+            var aim=live.Crosshair();
+            Marshal.WriteInt32(screen,0x248,1);
+            Check(Refused(()=>live.ArmRoute(jungle,aim)) && restored(),"cursor change cancels without writes");
+            Marshal.WriteInt32(screen,0x248,2);
+            live.ArmRoute(jungle,live.Crosshair());
+            Check(live.Armed && Marshal.PtrToStringAnsi(new IntPtr(strings+12))=="map/mp2303/mp2303.arg","same game cross-scene crystal patch");
+            live.ResetRoute();Check(restored(),"crystal cancellation restores original path and coordinates");
+            live.ArmRoute(jungle,live.Crosshair());
+            Marshal.WriteInt32(row,20,0);live.ResetRoute();
+            Check(Marshal.ReadInt32(row,20)==0 && !live.Armed,"do not overwrite externally changed crystal fields");
+            Marshal.Copy(coords,0,new IntPtr(table+20),3);
+            ((CheckBox)Get(w,"chainMode")).IsChecked=false;
+            stand(jungle);
+            ((TextBox)Get(w,"tagName")).Text="丛林营地";
+            Call(w,"CapturePlace");
+            ((TextBox)Get(w,"tagName")).Text="林间水晶";
+            Call(w,"RenamePlace");
+            var mark=(Spot)Get(w,"selectedMark");
+            Check(mark.Map=="mp2303" && mark.Title=="林间水晶" && Math.Abs(mark.Z-jungle.Z)<.001,"rename without moving a bookmark");
+            // A new session from the village, before mounting the travel page.
+            stand(village);
+            var fresh=new Workshop(cat);
+            Field(fresh,"live",live);
+            Call(fresh,"ReturnMark");
+            var clock=(System.Windows.Threading.DispatcherTimer)Get(fresh,"routeClock");
+            Check(((Grid[])Get(fresh,"slots"))[5].Children.Count==0 && clock.IsEnabled &&
+                ((Spot)Get(fresh,"pending")).Map=="mp2303","F2 return to saved forest point from village before opening map");
+            Call(fresh,"CancelRoute");
+            Check(!clock.IsEnabled,"no idle navigation timer after cancel");
+            Field(fresh,"live",null);fresh.Close();
+            Call(w,"ClearTrip");
+            ((TextBox)Get(w,"lookup")).Text="林间水晶";
+            Call(w,"RunHit");
+            var targetList=(ListBox)Get(w,"targets");
+            Check((int)Get(w,"tabIndex")==4 && targetList.SelectedIndex>=0 &&
+                ((Spot[])Get(w,"shown"))[targetList.SelectedIndex]==mark && Get(w,"pending")==null && live.PlayerSpot().Map==village.Map,
+                "command search selects an existing bookmark without moving");
+            const int missionOffset=0x2c6a10+544*4;
+            int oldMission=Marshal.ReadInt32(module,missionOffset),ms;
+            Marshal.WriteInt32(module,missionOffset,28);
+            Marshal.Copy(new[]{4|(27<<16),119,200,261,0,0,0,31,27},0,new IntPtr(icon+72),9);
+            var objectives=cat.Maps.Objectives(live.TravelMarkers(out ms),ms);
+            var pin=objectives.Single();
+            Check(ms==28 && !pin.Visited && pin.Area.Code=="mp2302" && Refused(()=>live.ValidateRoute(pin.Pin)),
+                "a story icon alone never opens a new scene");
+            var trail=cat.Maps.TrailTo(pin,live.TravelMarkers(out ms),village.Map);
+            Check(trail!=null && trail.Steps.Length==2 && trail.Pin.Map==jungle.Map && Refused(()=>live.ValidateRoute(trail.Pin)),
+                "reciprocal exit ends on the visited side; portal center cannot be a landing");
+            Check(cat.Maps.TrailTo(pin,new byte[1600*36],village.Map)==null,"no routes through unverified locations");
+            var entry=w.Atlas(trail.Pin);entry.ShowActivated=false;entry.ShowInTaskbar=false;entry.Show();
+            var map=(MapPanel)((DockPanel)((Border)entry.Content).Child).Children[2];
+            PumpPaper(map);
+            var stage=map.Goal;
+            Check(stage!=null && stage.Trail==trail && stage.Map==jungle.Map && stage.Distance(trail.Pin)>6,
+                "entrance preview lands back from the gate on supported ground");
+            live.ValidateRoute(stage);
+            Render(entry,Path.Combine(dest,"trail.png"));entry.Close();
+            var point=pin.Approach(Terrain.Load(cat.Root,pin.Area.Code));
+            Check(pin.IsTrigger && point.Story==pin && Math.Abs(point.Z-8.64)<.35 && point.Distance(pin.Pin)>8 &&
+                Refused(()=>live.ValidateRoute(point)),"resolve trigger to an outer same-floor approach; keep unvisited area closed");
+            Marshal.Copy(new[]{3,108,191,261,0,0,0,31,0},0,new IntPtr(icon+108),9);
+            live.ValidateRoute(point);
+            Check(Refused(()=>live.ValidateRoute(pin.Pin)),"never use raw marker coordinates as a landing");
+            live.VerifyObjective(point);
+            Marshal.WriteInt32(module,missionOffset,29);
+            Check(Refused(()=>live.ValidateRoute(stage)) && Refused(()=>live.VerifyObjective(stage)),"cancel obsolete route to an exit");
+            Check(Refused(()=>live.VerifyObjective(point)) && Refused(()=>live.ValidateRoute(point)),"reject stale quest before same-map or cross-map transfer");
+            Marshal.WriteInt32(module,missionOffset,28);
+            Call(w,"SelectPage",5);Call(w,"ShowIsland",false);
+            var panel=(MapPanel)Get(w,"terrain");PumpPaper(panel);
+            var world=(Workshop.IslandDesk)Get(w,"desk");
+            Call(w,"ShowIsland",true);
+            WaitForWorld(world,()=>world.index!=null && world.island.Image!=null && world.survey!=null && world.survey.Live);
+            var forestRoom=world.index.Rooms["mp2303"];
+            Check(world.survey.Here=="mp1201" && world.survey.Visited.Contains("mp2303"),"island loads current player and visited forest");
+            Check(world.island.Image.PixelWidth==2048 && world.island.Image.PixelHeight==2048,"half-size world rendering");
+            w.UpdateLayout();Render(w,Path.Combine(dest,"island-live.png"));
+            var keyToggle=(CheckBox)Get(w,"travelKeys");
+            world.markKeys.SetCurrentValue(CheckBox.IsCheckedProperty,true);
+            Check(keyToggle.IsChecked==true && ((System.Windows.Threading.DispatcherTimer)Get(w,"routeClock")).IsEnabled,
+                "world and local bookmark controls use one hotkey timer");
+            keyToggle.IsChecked=false;
+            Check(world.markKeys.IsChecked==false && world.markKeys.ToolTip.ToString().Contains(BindingKeys.Name(12)),
+                "disabling the local hotkey updates the world switch and shows actual binding");
+            Check(world.recall.IsEnabled && world.record.IsEnabled && !world.undoTrip.IsEnabled,"world toolbar follows selected forest bookmark");
+            world.recall.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));w.UpdateLayout();
+            Check(world.directions.Text.Contains("1/3") && world.directions.Text.Contains(BindingKeys.Name(14)) &&
+                Get(w,"pending")==mark && !live.Armed,"direct world return waits for player confirmation");
+            Render(w,Path.Combine(dest,"island-cross.png"));
+            Marshal.WriteInt32(hpCell,0);
+            try{
+                Call(w,"CheckRoute",DateTime.UtcNow.AddSeconds(2));
+                Check(Get(w,"pending")==null && restored() && Get(w,"selectedMark")==mark,
+                    "game over while waiting cancels route and keeps bookmark");
+            }finally{Marshal.WriteInt32(hpCell,hpBits);}
+            world.recall.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            world.cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(Get(w,"pending")==null && restored() && world.recall.IsEnabled,"world cancel discards only pending route");
+            Call(world,"SuspendPosition");
+            Check(!world.recall.IsVisible && world.survey.Live && ((SaveChoice)world.sources.SelectedItem).InGame,"temporary player loss keeps live source and hides movement");
+            world.Observe(true);
+            Check(world.recall.IsVisible && world.survey.Live && world.recall.IsEnabled,"relocation restores live controls");
+            world.Choose(forestRoom,null,true);w.UpdateLayout();
+            var pixel=world.island.Screen(forestRoom.Anchor);var before=world.island.Address(pixel);
+            world.island.ZoomAt(pixel,1.45,false);
+            Check((world.island.Address(pixel)-before).Length<.001 && world.island.Zoom>3,"world cursor anchored at zoom");
+            world.island.ZoomAt(world.island.Screen(forestRoom.Anchor),1.28,true);
+            WaitForWorld(world,()=>world.detail && !world.loading && world.ground.ShowingPaper);
+            Check(world.chosen.Area.Code=="mp2303","wheel enters forest from island pin");
+            world.ground.CrystalPick(forestRoom.Stones.First());
+            Check(world.ground.Goal!=null && world.go.IsEnabled && Get(w,"pending")==null && !live.Armed,"world selection previews first, leaves crystal alone");
+            world.Travel();
+            Check(Get(w,"pending")!=null && ((Spot)Get(w,"pending")).Map=="mp2303" && !live.Armed,"island UI queues authorized forest destination");
+            Check(world.detail && !world.go.IsEnabled && world.cancel.IsVisible && world.Visibility==Visibility.Visible,"keep target visible and prevent a duplicate trip");
+            Call(w,"CancelRoute");Check(restored(),"cancel world selection before confirmation");
+            Check(world.go.IsEnabled && world.detail,"cancel preserves the user's selected landing");
+            Call(w,"ShowIsland",true);
+            world.sources.SelectedIndex=1;
+            world.Inspect(forestRoom,mark);
+            WaitForWorld(world,()=>!world.loading && world.ground.ShowingPaper);
+            Check(world.survey!=null && !world.survey.Live && !world.go.IsEnabled && world.ground.Goal!=null,"save preview cannot start travel");
+            world.Travel();Check(Get(w,"pending")==null && restored(),"offline travel inert while player is active");
+            world.recall.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(!world.markKeys.IsVisible && !world.record.IsVisible && Get(w,"pending")==null && restored(),"archive preview also rejects bookmark command");
+            Call(world,"LoadSources",true);
+            Check(!world.survey.Live && !world.go.IsEnabled,"offline source stays offline across refresh");
+            world.Preview(new IslandSave(new IslandSave(((SaveChoice)world.sources.SelectedItem).PathName).Raw),"试算");
+            Check(!world.survey.Live && ((SaveChoice)world.sources.SelectedItem).Snapshot!=null,"memory-only proof never selects a running game");
+            world.sources.SelectedIndex=0;
+            world.Inspect(world.index.Rooms["mp1201"],null);
+            world.Inspect(forestRoom,null);
+            WaitForWorld(world,()=>world.ground.ShowingPaper && !world.loading);
+            Check(world.chosen==forestRoom && world.ground.Sheet.Page=="PAGE_MP230x","late map result cannot replace newer scene");
+            Check(world.ground.Uncharted!=null && world.ground.Uncharted.Length==164-world.survey.Score.Hits["PAGE_MP230x"],
+                "forest layer uses only the unscored cells");
+            world.ground.CrystalPick(forestRoom.Stones.First());
+            var unscored=world.ground.Uncharted;
+            Check(unscored.Length>1 && world.ground.Goal!=null && world.nextGap.IsEnabled,"layer has a navigable backlog");
+            world.FocusGap(1);
+            var firstGap=world.ground.SurveyFocus;
+            Check(firstGap.HasValue && unscored.Contains(firstGap.Value) && world.ground.Highlight &&
+                world.ground.Goal==null && !world.go.IsEnabled && restored(),"gap focuses without retaining a landing or writing a crystal");
+            var gapCenter=world.ground.ToPoint(firstGap.Value.X+12.5,firstGap.Value.Y+12.5);
+            Check(Math.Abs(gapCenter.X-world.ground.ActualWidth/2)<.02 && Math.Abs(gapCenter.Y-world.ground.ActualHeight/2)<.02,"gap center is actually on-screen");
+            var seenGaps=new HashSet<Point>();
+            for(int i=0;i<unscored.Length;i++){
+                seenGaps.Add(world.ground.SurveyFocus.Value);world.FocusGap(1);
+            }
+            Check(seenGaps.Count==unscored.Length && firstGap==world.ground.SurveyFocus,"forward gap cycle visits every missing cell exactly once");
+            world.FocusGap(-1);world.FocusGap(1);
+            Check(firstGap==world.ground.SurveyFocus && Get(w,"pending")==null,"previous and next leave travel inert");
+            Render(w,Path.Combine(dest,"island-gap.png"));
+            world.ground.SheetPicker.SelectedIndex=world.ground.SheetPicker.Items.Count-1;
+            Check(world.ground.Uncharted==null && !world.missing.IsEnabled,"terrain fallback drops stale mask");
+
+            Check(world.ground.SurveyFocus==null && !world.nextGap.IsEnabled && !world.prevGap.IsEnabled,"switching floors clears the focused cell");
+            world.Back();Call(w,"ShowIsland",false);PumpPaper(panel);
+            Call(w,"RefreshStory",true);Call(w,"GoStory");
+            Check(((Spot)Get(w,"pending")).Story!=null && !live.Armed,"the quest action queues its approach, leaving the crystal intact");
+            Call(w,"CancelRoute");
+            stand(point);Call(w,"RefreshTravel");PumpPaper(panel);Call(w,"ViewStory");
+            Check(panel.StoryPins.Length==1 && panel.Goal!=null && panel.Goal.Story!=null && panel.Goal.Distance(point)<.05,
+                "local preview selects a separate landing and preserves story marker");
+            var near=panel.Goal;var zone=near.Story;
+            Check(Math.Sqrt(Math.Pow(near.X-zone.EventX,2)+Math.Pow(near.Y-zone.EventY,2))>zone.MarginRadius,"visible event buffer excludes the proposed landing");
+            Render(w,Path.Combine(dest,"story.png"));
+            panel.SheetPicker.SelectedIndex=panel.SheetPicker.Items.Count-1;
+            Check(panel.Goal==null && !panel.ShowingPaper,"manual floor change clears an old story destination");
+            stand(village);Call(w,"RefreshTravel");PumpPaper(panel);
+            Check(((Spot)((ComboBox)Get(w,"marks")).SelectedItem)==mark && panel.Marks.Length==0,"foreign bookmark retained on empty local map");
+            Call(w,"ReturnMark");
+            Check(((Spot)Get(w,"pending"))==mark,"route queued to forest despite no main chests");
+            Check(!((Button)Get(w,"returnButton")).IsEnabled && !((Button)Get(w,"storyGo")).IsEnabled,"pending travel disables duplicate actions");
+            Render(w,Path.Combine(dest,"route.png"));
+            live.ArmRoute(mark,live.Crosshair());
+            Call(w,"CancelRoute");Check(restored() && ((List<Spot>)Get(w,"history")).Count==0,"cancel does not consume or add history");
+            Call(w,"ReturnMark");live.ArmRoute(mark,live.Crosshair());
+            Marshal.WriteInt64(state,0x1e10,0);
+            var now=DateTime.UtcNow;
+            Call(w,"CheckRoute",now);Check(live.Armed,"wait for game to consume temporary destination");
+            Call(w,"CheckRoute",now.AddSeconds(2));
+            Check(restored() && Get(w,"pending")==mark,"restore before a slow map has loaded");
+            Call(w,"CheckRoute",now.AddSeconds(8));
+            Check(Get(w,"pending")==mark,"stay pending while the origin is still current");
+            stand(new Spot(0,"test","mp2303","",jungle.X+25,jungle.Y,50));
+            Call(w,"CheckRoute",now.AddSeconds(9));
+            Check(Get(w,"pending")==mark,"wrong coordinates in requested map do not confirm arrival");
+            stand(jungle);Call(w,"CheckRoute",now.AddSeconds(11));
+            Check(Get(w,"pending")==null && ((List<Spot>)Get(w,"history")).Single().Map=="mp1201","finish after delayed arrival and keep village return point");
+            PumpPaper(panel);
+            Render(w,Path.Combine(dest,"forest.png"));
+            Call(w,"GoBack");
+            Check(((Spot)Get(w,"pending")).Map=="mp1201","return to village can also be queued");
+            Call(w,"CheckRoute",DateTime.UtcNow.AddMinutes(3));
+            Check(Get(w,"pending")==null && ((List<Spot>)Get(w,"history")).Count==1,"timeout keeps return point");
+            Call(w,"GoBack");Call(w,"CancelRoute");
+            Check(((List<Spot>)Get(w,"history")).Count==1,"cancel keeps return point");
+            for(int n=0;n<10;n++)Call(w,"RememberTrip",village,false);
+            Check(((List<Spot>)Get(w,"history")).Count==8,"history size is bounded");
+            stand(village);
+            Marshal.WriteInt32(module,missionOffset,36);
+            Marshal.Copy(new[]{28|(36<<16),-3,-1476,243,0,0,0,12,0},0,new IntPtr(icon+72),9);
+            Call(w,"RefreshTravel");PumpPaper(panel);
+            Call(w,"RefreshStory",true);
+            Check(Refused(()=>live.ValidateRoute(jungle)) && (bool)Get(w,"pursuit") &&
+                !((Button)Get(w,"returnButton")).IsEnabled && ((Button)Get(w,"storyGo")).IsEnabled,
+                "village pursuit explains unavailable warps but keeps local quest usable");
+            Call(w,"ShowIsland",true);
+            world.Observe(true);world.Inspect(forestRoom,mark);
+            WaitForWorld(world,()=>!world.loading && world.ground.ShowingPaper);
+            Check(world.survey.Locked && !world.go.IsEnabled && world.go.Content.ToString()=="剧情限制","story restriction visible in island selection");
+            Check(!world.recall.IsEnabled && world.recall.Content.ToString()=="剧情限制",
+                "island toolbar directly explains an unavailable cross-map bookmark");
+            world.Back();Call(w,"ShowIsland",false);
+            Call(w,"ViewStory");
+            Check(panel.Goal!=null && panel.Goal.Story!=null && panel.Goal.Map==village.Map,"village pursuit local approach");
+            Render(w,Path.Combine(dest,"pursuit.png"));
+            double wide=w.Width,high=w.Height;w.Width=1000;w.Height=680;w.UpdateLayout();
+            Render(w,Path.Combine(dest,"compact.png"));
+            w.Width=wide;w.Height=high;
+            Marshal.WriteInt32(module,missionOffset,oldMission);
+            Marshal.Copy(new int[18],0,new IntPtr(icon+72),18);
+            Call(w,"RefreshStory",true);
+            Check(panel.Goal==null && !(bool)Get(w,"pursuit"),"clear obsolete quest target and pursuit notice");
+            Call(w,"ShowIsland",true);
+            world.Observe(true);w.UpdateLayout();
+            var typed=(TextBox)Get(w,"tagName");typed.Text="未完成的改名";
+            int existing=((List<Spot>)Get(w,"bookmarks")).Count;
+            world.record.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(((List<Spot>)Get(w,"bookmarks")).Count==existing+1 && ((Spot)Get(w,"selectedMark")).Map==village.Map &&
+                typed.Text=="未完成的改名" && ((Spot)Get(w,"selectedMark")).Title!=typed.Text,"world capture does not consume hidden editor text");
+            Check(((ComboBox)Get(world,"markList")).SelectedItem==Get(w,"selectedMark"),"world and local views share the new bookmark selection");
+            Call(w,"ShowIsland",false);
+            var pathFile=Path.Combine(cat.Root,@"Ys8-ModProject\equipment\locations.txt");
+            File.AppendAllText(pathFile,"\nexternal update\n");
+            string old=File.ReadAllText(pathFile);bool refused=false;
+            try{Call(w,"CapturePlace");}catch(TargetInvocationException e){refused=e.InnerException is IOException;}
+            Check(refused && File.ReadAllText(pathFile)==old,"do not overwrite external bookmark edits");
+        }
+        static void AdventureTests(LiveGear live,IslandSave source,byte[] initial,long location,string root){
             long addr=(long)Get(live,"module");
             long m=addr+0x500000;
             var engine=new IntPtr(addr);
             Field(live,"factor",1);
             var field=typeof(LiveGear).GetField("activeBonus",BindingFlags.Instance|BindingFlags.NonPublic);
             field.SetValue(live,Activator.CreateInstance(field.FieldType));
-            var root=Directory.GetParent(realFolder).Parent.Parent.FullName;
             byte[] game=File.ReadAllBytes(Path.Combine(root,"ys8.exe"));
             foreach(int o in LiveGear.ToolRule.Concat(LiveGear.ToolSlot))
                 Marshal.Copy(game,o-0xc00,new IntPtr(addr+o),16);
@@ -791,6 +1229,24 @@ namespace Ys8Gear
             Check(live.StockCounts()[580]==3,"standard bag creates incense");
             live.UndoWorkshop();
             Check(live.StockCounts()[580]==0,"standard bag undoes incense");
+            var incense=Stock.ById[580];
+            Check(incense.Minimum(0)==1 && incense.Minimum(3)==0 &&
+                Stock.ById.Values.Where(s=>s.Id!=580).All(s=>s.Minimum(3)==1),"only held incense permits zero");
+            live.SetStockCount(incense,3,live.StockCounts());
+            var beforeClear=live.StockCounts();
+            var markAt=new IntPtr(m+0x22c92+580/4);
+            byte incenseMark=Marshal.ReadByte(markAt);
+            Check(Refused(()=>live.SetStockCount(incense,-1,beforeClear)) &&
+                Refused(()=>live.SetStockCount(incense,100,beforeClear)) &&
+                Refused(()=>live.Give(new[]{incense},0,beforeClear)),"incense rejects invalid set and zero addition");
+            live.SetStockCount(incense,0,beforeClear);
+            var afterClear=live.StockCounts();
+            Check(afterClear[580]==0 && beforeClear.All(x=>x.Key==580 || afterClear[x.Key]==x.Value)
+                && Marshal.ReadByte(markAt)==incenseMark,"incense clear keeps all other counts and acquisition flags");
+            Check(Refused(()=>live.SetStockCount(incense,1,beforeClear)),"incense rejects stale count");
+            live.UndoWorkshop();
+            Check(live.StockCounts()[580]==3 && Marshal.ReadByte(markAt)==incenseMark,"incense clear can be undone");
+            live.SetStockCount(incense,0,live.StockCounts());
             foreach(var o in new[]{0x3d95af,0x3f4d93})Marshal.Copy(game,o-0xc00,new IntPtr(addr+o),24);
             var eq=new IntPtr(m+0x1e6e4);
             Marshal.WriteByte(eq,0x147,20);
@@ -890,6 +1346,22 @@ namespace Ys8Gear
         static Window TestHost(UserControl view,int width,int height){
             return new Window{Content=view,Width=width,Height=height,ShowActivated=false,ShowInTaskbar=false,
                 Background=Editor.ColorOf("#DBF3FC"),WindowStartupLocation=WindowStartupLocation.Manual,Left=-8000,Top=-8000};
+        }
+        static void WaitForWorld(Workshop.IslandDesk view,Func<bool> ready){
+            var watch=Stopwatch.StartNew();
+            while(!ready() && watch.ElapsedMilliseconds<8000){
+                view.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{}));
+                System.Threading.Thread.Sleep(5);
+            }
+            if(!ready())throw new Exception("island loading timeout, detail="+view.detail+" loading="+view.loading+" source="+(view.survey!=null));
+        }
+        static void PumpPaper(MapPanel map){
+            var watch=Stopwatch.StartNew();
+            while(!map.ShowingPaper && map.Sheet!=null && watch.ElapsedMilliseconds<5000){
+                map.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{}));
+                System.Threading.Thread.Sleep(4);
+            }
+            Check(map.ShowingPaper && map.Roads!=null,"load fitted game map for "+(map.Sheet==null?"terrain":map.Sheet.FileId));
         }
         static void Render(Window win,string path){
             win.UpdateLayout();

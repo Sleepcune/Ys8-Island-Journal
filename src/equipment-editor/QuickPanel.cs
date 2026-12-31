@@ -90,7 +90,12 @@ namespace Ys8Gear {
             try{
                 Need();var now=live.ReadVoyage(true);Voyage.Guard(now);
                 if(now.World!=snapshot.World || now.Manager!=snapshot.Manager || now.Actor!=snapshot.Actor)throw new IOException("场景已变化，请重新打开。");
-                act();w.Close();
+                act();
+                if(pending!=null && transient){transient=false;ShowInTaskbar=true;}
+                w.Close();
+                if(pending!=null)Dispatcher.BeginInvoke(new Action(()=>{
+                    if(pending!=null && !closed)Notice("前往"+Destination(pending)+"。请打开区域地图，对准蓝色水晶按 "+BindingKeys.Name(14)+"。");
+                }));
             }catch(Exception ex){message.Text=ex.Message;}
         };
         string[] names={"记录位置","返回标记","地图传送","实时背包","地点速传","人物与技能","成就与旅程","海岛试炼","战斗辅助"};

@@ -42,7 +42,7 @@ namespace Ys8Gear {
     void InitStandby(){
         standby=true;
         linkState.Text="○   未连接";
-        notice.Text="从 Steam 启动游戏后，在标题画面点「继续游戏」。";
+        notice.Text="在游戏标题画面可继续最近的存档。";
         commands[101].IsEnabled=commands[136].IsEnabled=commands[135].IsEnabled=true;
         ToggleLabel(123,"锁血",false);ToggleLabel(124,"锁 SP",false);
         ToggleLabel(135,"恢复提示",false);ToggleLabel(134,"轻松收线",false);
@@ -116,7 +116,7 @@ namespace Ys8Gear {
     }
     void ToggleLabel(int id,string name,bool on){
         var b=commands[id];
-        string caption=name+(on?"   ·   开":"   ·   关");
+        string caption=name+(on?"   已开":"   关");
         if((string)b.Content==caption)return;
         b.Content=caption;b.Foreground=Editor.ColorOf(on?"#006355":"#25485B");
         b.Background=Editor.ColorOf(on?"#C5F3E5":"#EFF6FA");
@@ -162,7 +162,7 @@ namespace Ys8Gear {
     }
     static Grid BlockTitle(string glyph,string title,FrameworkElement extra=null){
         var mark=UiGlyph(glyph,17,"#087E81");
-        var head=T(title,18);head.FontWeight=FontWeights.Bold;
+        var head=T(title,18);head.FontWeight=FontWeights.SemiBold;
         if(extra==null)extra=new Border();
         return Row("20,*,122",mark,head,extra);
     }
@@ -183,7 +183,7 @@ namespace Ys8Gear {
         var stack=new DockPanel();
         var top=panorama=Scene.Header();
         var intro=new StackPanel{Margin=new Thickness(25,0,0,0),VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Left};
-        var h=T("冒险总览",28);h.FontWeight=FontWeights.Bold;intro.Children.Add(h);intro.Children.Add(heroLine);
+        var h=T("冒险总览",26);h.FontWeight=FontWeights.SemiBold;intro.Children.Add(h);intro.Children.Add(heroLine);
         var bar=Row("88,112,84,98",linkState,ActionKey(136,"继续游戏",true),ActionKey(101,"连接"),ActionKey(102,"断开还原"));
         bar.Margin=new Thickness(0,8,0,0);intro.Children.Add(bar);top.Children.Add(intro);
         var cover=homeCover=new Border{Height=130,Child=top,Margin=new Thickness(0,0,0,10)};
@@ -191,17 +191,20 @@ namespace Ys8Gear {
         var pins=PinStrip();DockPanel.SetDock(pins,Dock.Top);stack.Children.Add(pins);
         DockPanel.SetDock(bulletin,Dock.Top);stack.Children.Add(bulletin);
         var tail=new DockPanel{Margin=new Thickness(2,11,1,1)};
-        var copy=Do("存档副本",()=>SendAction(129));copy.ToolTip="用单独的副本编辑存档素材，保留原文件";copy.Width=105;DockPanel.SetDock(copy,Dock.Right);tail.Children.Add(copy);
+        var copy=Do("素材副本",()=>SendAction(129));copy.ToolTip="用单独的副本编辑存档素材，保留原文件";copy.Width=105;DockPanel.SetDock(copy,Dock.Right);tail.Children.Add(copy);
+        var progress=Do("进度副本",()=>{SelectPage(8);journey.ShowCopies();});
+        progress.ToolTip="离线试算时间、地图及成就进度。";progress.Width=105;progress.Margin=new Thickness(7,0,8,0);
+        DockPanel.SetDock(progress,Dock.Right);tail.Children.Add(progress);
         var swatches=Palette();DockPanel.SetDock(swatches,Dock.Right);tail.Children.Add(swatches);
         notice.MaxHeight=43;notice.VerticalAlignment=VerticalAlignment.Center;notice.Margin=new Thickness(6,0,10,0);
         notice.TextTrimming=TextTrimming.CharacterEllipsis;tail.Children.Add(notice);DockPanel.SetDock(tail,Dock.Bottom);stack.Children.Add(tail);
         var refresh=ActionKey(120,"刷新");refresh.Height=29;refresh.Width=76;refresh.HorizontalAlignment=HorizontalAlignment.Right;
         var left=PanelCard(BlockTitle("\uE95E","状态恢复",refresh),
-            Row("*,*",MeasureStat("生命值   HP",hpNumber,"#E58277"),MeasureStat("技能值   SP",spNumber,"#539CDC")),
+            Row("*,*",MeasureStat("生命值",hpNumber,"#E58277"),MeasureStat("技能值",spNumber,"#539CDC")),
             Row("*,*",ActionKey(121,"回血",true),ActionKey(122,"回复 SP",true)),
             Row("*,*",ActionKey(131,"补满 EX"),ActionKey(132,"解除异常")),
             Row("*,*",ActionKey(135,"恢复提示"),ActionKey(134,"轻松收线")));
-        var assist=Do("更多辅助   ›",()=>SelectPage(2));assist.Height=29;assist.Width=102;assist.HorizontalAlignment=HorizontalAlignment.Right;
+        var assist=Do("战斗辅助",()=>SelectPage(2));assist.Height=29;assist.Width=102;assist.HorizontalAlignment=HorizontalAlignment.Right;
         var fight=PanelCard(BlockTitle("\uE945","战斗设置",assist),
             Row("*,*",ActionKey(123,"锁血"),ActionKey(124,"锁 SP")),
             Row("*,*",Sub("承伤比例"),Sub("输出倍率")),
@@ -225,7 +228,7 @@ namespace Ys8Gear {
         int[] ids={0,121,122,131,132};string[] labels={"","回血","回复 SP","补满 EX","解除异常"};
         for(int i=1;i<=4;i++)commands[ids[i]].Content=labels[i]+(BindingKeys.Code(i)==0?"":"   "+BindingKeys.Name(i));
         commands[103].Content="加速"+(BindingKeys.Code(0)==0?"":"  "+BindingKeys.Name(0));
-        oneHitHint.Text=BindingKeys.Code(18)==0?"输出倍率可选一击秒杀":"一击秒杀    "+BindingKeys.Name(18)+"    ·    再按恢复原倍率";
+        oneHitHint.Text=BindingKeys.Code(18)==0?"输出倍率可选一击秒杀":"一击秒杀    "+BindingKeys.Name(18)+"    再按还原";
     }
  }
 }
