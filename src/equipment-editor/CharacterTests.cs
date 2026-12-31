@@ -891,8 +891,100 @@ namespace Ys8Gear
             Field(w,"live",null);
             w.Close();
         }
+        // Own process only. No synthesized keys or actual game dialogs are used by this fixture.
+        static void DirectTravelTests(LiveGear live,Spot target,Func<bool> restored){
+            long a=(long)Get(live,"module"),m=a+0x500000,table=a+0x700000,names=table+90*80;
+            long menu=a+0x710000,box=a+0x720000,language=a+0x730000;
+            Action<long,int> set=(at,n)=>Marshal.WriteInt32(new IntPtr(at),n);
+            Action<long,long> ptr=(at,n)=>Marshal.WriteInt64(new IntPtr(at),n);
+            Action<long,string> write=(at,text)=>{
+                byte[] bytes=System.Text.Encoding.UTF8.GetBytes(text+"\0");
+                Marshal.Copy(bytes,0,new IntPtr(at),bytes.Length);
+            };
+            int state=Marshal.ReadInt32(new IntPtr(a+0x251bf0));
+            set(a+0x251bf0,32);set(m+0x1e08,1);set(a+0x4f9b98,90);
+            ptr(m+0x1e10,0);
+            set(m+0x19afa8,-1);
+            set(table+40,96);write(names+96,"测试据点");
+            ptr(a+0x4efed0,language);write(language,"移动至 %s ?");
+            ptr(a+0x4f09d0,language+256);write(language+256,"Travel to %s?");
+            ptr(a+0x4efeb8,language+512);write(language+512,"Yes");
+            ptr(a+0x4efec0,language+576);write(language+576,"No");
+            var markers=new byte[36*3];
+            Check(LiveGear.VillageMarker(markers)==-1,"empty map has no automatic anchor");
+            markers[0]=13;markers[32]=14;markers[36]=13;markers[68]=1;
+            Check(LiveGear.VillageMarker(markers)==36,"home shortcut ignores other crystals");
+            Check(!LiveGear.Disabled(new byte[]{4,255,1},1) && LiveGear.Disabled(new byte[]{4,1,255},1),"native disabled list is terminated");
+            foreach(int offset in new[]{0x2c7068,0x2c7080,0x2c7274,0x2c71cc}){
+                set(a+offset,1);
+                Check(Refused(()=>live.NewVillageRoute()) && restored(),"reject scripted, locked or nonstandard return "+offset);
+                set(a+offset,0);
+            }
+            set(a+0x2c726c,-1);Check(Refused(()=>live.NewVillageRoute()),"reject absent map move command");
+            set(a+0x2c726c,0);
+            ptr(m+0x1dd58,box);Check(Refused(()=>live.NewVillageRoute()),"do not submit a prior dialog");
+            ptr(m+0x1dd58,0);
+            var trip=live.NewVillageRoute();
+            Check(trip.Via.Page==243 && trip.Via.Crystal==1 && trip.Via.Scene==12,"choose the village marker used by the game");
+            set(m+0x1815fc,1);
+            Check(Refused(()=>live.RequestGameMap(trip)) && !trip.Requested,"do not replace unrelated requests");
+            set(m+0x1815fc,0);live.RequestGameMap(trip);
+            Check(trip.Requested && Marshal.ReadInt32(new IntPtr(m+0x181610))==1 && !live.ReadyForVillage(trip),"opening a closed map only queues its own request");
+            live.CancelGameMap(trip);
+            Check(Marshal.ReadInt32(new IntPtr(m+0x181610))==0 && !trip.Requested,"clear an unconsumed request on cancel");
+            live.RequestGameMap(trip);set(m+0x181610,2);live.CancelGameMap(trip);
+            Check(Marshal.ReadInt32(new IntPtr(m+0x181610))==2,"preserve externally changed request");
+            set(m+0x181610,0);
+            ptr(m+0x1e10,menu);set(m+0x1e08,12);
+            Check(Refused(()=>live.NewVillageRoute()),"never confirm an unrelated menu");
+            set(m+0x1e08,1);live.RequestGameMap(trip);
+            Check(!trip.Requested && Marshal.ReadInt32(new IntPtr(m+0x181610))==0,"open map remains open");
+            set(menu+0x14,4);Check(!live.ReadyForVillage(trip),"wait until map fade is over");
+            set(menu+0x14,0);set(m+0x19afa8,0xff01);
+            Check(Refused(()=>live.ReadyForVillage(trip)) && restored(),"respect the game's per-crystal exclusion");
+            set(m+0x19afa8,-1);set(a+0x4f9c7c,1);
+            Check(!live.ReadyForVillage(trip),"wait for previous shortcut to release");
+            set(a+0x4f9c7c,0);set(a+0x2c726c,1);
+            Check(live.ReadyForVillage(trip) && trip.Question=="Travel to 测试据点?","localized alternate prompt");
+            set(a+0x2c726c,0);
+            Check(live.ReadyForVillage(trip) && trip.Question=="移动至 测试据点 ?" && !live.Confirmable(trip),"build exact expected prompt from current game strings");
+            set(a+0x4f9c7c,1);ptr(m+0x1dd58,box);
+            write(box,"继续游戏？");write(box+256,"Yes");write(box+320,"No");
+            Marshal.Copy(new int[]{-1,-1,1,0,0,0,1,10,0,0},0,new IntPtr(box+0x180),10);
+            Check(!live.Confirmable(trip),"wait for opening dialog");
+            set(box+0x194,1);Check(!live.Confirmable(trip),"animation completed but controls not yet active");
+            set(box+0x1a4,1);set(a+0x4f9c70,1);
+            Check(!live.Confirmable(trip),"blocked confirmation input is never sent");
+            set(a+0x4f9c70,0);
+            Check(Refused(()=>live.ArmVillage(target,trip)) && restored(),"dialog mismatch leaves all warp data unchanged");
+            write(box,trip.Question);write(box+256,"No");
+            Check(Refused(()=>live.Confirmable(trip)) && restored(),"verify prompt actions too");
+            write(box+256,"Yes");ptr(m+0x1dd58,box+2048);
+            Check(Refused(()=>live.Confirmable(trip)) && restored(),"do not reuse confirmation in a different window");
+            ptr(m+0x1dd58,box);set(box+0x180,0);
+            Check(Refused(()=>live.Confirmable(trip)),"do not acknowledge an existing user choice");
+            set(box+0x180,-1);set(m+0x19afa8,0xff01);
+            Check(Refused(()=>live.ArmVillage(target,trip)) && restored(),"restriction added during menu blocks submit");
+            set(m+0x19afa8,-1);set(menu+0x248,0);ptr(menu+0x250,0);
+            Check(live.Confirmable(trip),"return command needs no map cursor or selected crystal");
+            live.ArmVillage(target,trip);
+            var dest=new float[3];Marshal.Copy(new IntPtr(table+20),dest,0,3);
+            Check(live.Armed && Marshal.PtrToStringAnsi(new IntPtr(names+12))=="map/mp2303/mp2303.arg" &&
+                Math.Abs(dest[0]-target.X)<.001 && Math.Abs(dest[1]-target.Y)<.001 && Math.Abs(dest[2]-target.Z-.08)<.001,
+                "automatic cross-map transfer receives exact selected ground XYZ");
+            Check(!live.PromptDismissed(trip),"active return dialog retained");
+            ptr(m+0x1dd58,0);Check(live.PromptDismissed(trip),"dismissal ends the temporary route");
+            ptr(m+0x19a410,box);Check(!live.PromptDismissed(trip),"game accepted transfer is not a dismissal");
+            ptr(m+0x19a410,0);live.ResetRoute();
+            Check(restored(),"automatic route restores original coordinates and path");
+            set(menu+0x248,2);ptr(menu+0x250,m+0x22f84);set(a+0x4f9c7c,0);
+            set(a+0x251bf0,state);set(a+0x4f9b98,0);set(m+0x1e08,0);
+            set(m+0x19afa8,0);set(table+40,0);
+        }
+
         // Synthetic player, menu and crystal table in this test process. No game or real saves are written.
         static void RouteTests(Workshop w,Catalog cat,LiveGear live,string dest){
+            ((CheckBox)Get(w,"autoTravel")).IsChecked=false;
             long addr=(long)Get(live,"module"),owner=addr+0x500000,table=addr+0x700000,strings=table+90*80;
             long menu=addr+0x710000,icon=owner+0x22f84;
             var module=new IntPtr(addr);
@@ -977,6 +1069,7 @@ namespace Ys8Gear
             stand(village);
             var fresh=new Workshop(cat);
             Field(fresh,"live",live);
+            ((CheckBox)Get(fresh,"autoTravel")).IsChecked=false;
             Call(fresh,"ReturnMark");
             var clock=(System.Windows.Threading.DispatcherTimer)Get(fresh,"routeClock");
             Check(((Grid[])Get(fresh,"slots"))[5].Children.Count==0 && clock.IsEnabled &&
@@ -1063,6 +1156,25 @@ namespace Ys8Gear
             world.island.ZoomAt(world.island.Screen(forestRoom.Anchor),1.28,true);
             WaitForWorld(world,()=>world.detail && !world.loading && world.ground.ShowingPaper);
             Check(world.chosen.Area.Code=="mp2303","wheel enters forest from island pin");
+            var mode=(CheckBox)Get(w,"autoTravel");
+            mode.IsChecked=true;
+            world.ground.FocusPosition(61.25,118.75);
+            var free=world.ground.ToPoint(61.25,118.75);
+            Check(world.ground.Marks.Concat(world.ground.Crystals).Concat(world.ground.Boxes).Concat(world.ground.StoryPins)
+                .All(v=>(world.ground.ToPoint(v.X,v.Y)-free).Length>14),"free pick outside every marker");
+            var tile=world.ground.World(free);
+            world.ground.Pick(tile.X,tile.Y);
+            w.UpdateLayout();
+            var picked=world.ground.Goal;
+            Check(picked!=null && picked.Map=="mp2303" && picked.Type=="落点" && picked.Id==0 &&
+                Math.Abs(picked.X-61.25)<.001 && Math.Abs(picked.Y-118.75)<.001 &&
+                world.go.IsEnabled && (string)world.go.Content=="传送到此" && !live.Armed && Get(w,"pending")==null,
+                "free ground in another region uses the same action and only previews before click");
+            Render(w,Path.Combine(dest,"direct-travel.png"));
+            DirectTravelTests(live,picked,restored);
+            mode.IsChecked=false;w.UpdateLayout();
+            Check(world.go.IsEnabled && (string)world.go.Content=="设为跨图目标" && world.ground.Goal==picked,"manual fallback preserves the selected height and point");
+            world.ground.Fit();
             world.ground.CrystalPick(forestRoom.Stones.First());
             Check(world.ground.Goal!=null && world.go.IsEnabled && Get(w,"pending")==null && !live.Armed,"world selection previews first, leaves crystal alone");
             world.Travel();

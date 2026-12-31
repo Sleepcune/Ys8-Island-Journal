@@ -35,11 +35,12 @@ namespace Ys8Gear {
             hideToast.Stop();hideToast.Start();
         }
         void SetupRoute(){
+            SetupDirect();
             // F2 and the destination list work even before the map page is constructed.
             hideToast.Tick+=(s,e)=>{hideToast.Stop();if(toast!=null)toast.Hide();};
             routeClock.Tick+=(s,e)=>RouteTick();
             nativeKey.Checked+=(s,e)=>SetRouteClock();
-            nativeKey.Unchecked+=(s,e)=>{try{CancelRoute();}catch(Exception ex){Say(ex.Message,true);}};
+            nativeKey.Unchecked+=(s,e)=>{try{if(automatic==null)CancelRoute();else SetRouteClock();}catch(Exception ex){Say(ex.Message,true);}};
             travelKeys.Checked+=(s,e)=>SetRouteClock();
             travelKeys.Unchecked+=(s,e)=>SetRouteClock();
             Closed+=(s,e)=>{routeClock.Stop();hideToast.Stop();if(toast!=null)toast.Close();};
@@ -61,20 +62,24 @@ namespace Ys8Gear {
             routeText.Text=guideRoute.Text=text;
             routeText.Visibility=guideRoute.Visibility=text.Length==0?Visibility.Collapsed:Visibility.Visible;
             if(routeBanner!=null)routeBanner.Visibility=routeText.Visibility;
-            if(guideCancel!=null)guideCancel.IsEnabled=pending!=null;
+            if(guideCancel!=null)guideCancel.IsEnabled=pending!=null && !Confirming;
+            autoTravel.IsEnabled=pending==null;
             nativeKey.Content=BindingKeys.Name(14)+"  游戏地图选点";
             if(desk!=null)desk.RefreshTrip();
         }
         void CancelRoute(){
+            EndDirect();
             if(client!=null && client.Armed && client.Alive)client.ResetRoute();
             pending=null;client=null;departure=null;landCheck=false;isReturn=false;
             lastCountdown=-1;RouteStatus("");SetRouteClock();TripActions();
         }
         void StopRoute(){
             if(pending==null)return;
+            if(Confirming){Say("游戏正在切图，请稍候。");return;}
             bool armed=client!=null && client.Armed;
+            bool question=automatic!=null && automatic.Step==VillageRoute.Phase.Prompt;
             CancelRoute();
-            Notice(armed?"已取消，水晶已还原。":"已取消跨图。");
+            Notice(question?"已停止自动跨图。若仍显示据点提示，请按 Esc 取消。":armed?"已取消，水晶已还原。":"已取消跨图。");
         }
         string Destination(Spot p){
             var area=catalog.Maps.Get(p.Map).Title;
@@ -82,16 +87,21 @@ namespace Ys8Gear {
         }
         void QueueRoute(Spot p,bool back){
             if(pending!=null)throw new IOException("请先取消上一趟跨图。");
-            if(BindingKeys.Code(14)==0)throw new IOException("请先在「快捷键」绑定游戏地图选点键。");
+            if(!DirectMode && BindingKeys.Code(14)==0)throw new IOException("请先在「快捷键」绑定游戏地图选点键。");
             live.ValidateRoute(p);
-            departure=Here();pending=p;client=live;settle=DateTime.MinValue;
+            var from=Here();
+            automatic=DirectMode?StartDirect():null;
+            departure=from;pending=p;client=live;settle=DateTime.MinValue;
             landCheck=false;isReturn=back;lastCountdown=-1;
-            expires=DateTime.UtcNow.AddMinutes(2);SetRouteClock();ShowRoute(DateTime.UtcNow);TripActions();
-            if(pending!=null)Notice("前往"+Destination(p)+"。打开地图，对准「移动」可用的蓝色水晶，按 "+BindingKeys.Name(14)+" 后确认移动。");
+            expires=DateTime.UtcNow.AddSeconds(automatic==null?120:4);
+            SetRouteClock();ShowRoute(DateTime.UtcNow);TripActions();
+            if(automatic!=null)Say("自动跨图 · "+Destination(p));
+            else if(pending!=null)Notice("前往"+Destination(p)+"。打开地图，对准「移动」可用的蓝色水晶，按 "+BindingKeys.Name(14)+" 后确认移动。");
         }
         void ShowRoute(DateTime now){
             int seconds=(int)Math.Max(0,Math.Ceiling((expires-now).TotalSeconds));
             if(lastCountdown==seconds)return;
+            if(automatic!=null){lastCountdown=seconds;DirectStatus(automatic);return;}
             if(!landCheck && !client.Armed && Ready && !client.TravelerAlive()){
                 CancelRoute();Notice("角色已倒下，跨图已取消。标记仍然保留。",true);return;
             }
@@ -102,13 +112,26 @@ namespace Ys8Gear {
         }
         // Revert the temporary crystal as soon as the game has copied it. Loading
         // a map can take far longer. Wait separately and never write a second jump.
+        void BeginLanding(DateTime now){
+            client.ResetRoute();landCheck=true;lastCountdown=-1;
+            expires=now.AddSeconds(35);checkAt=now;ShowRoute(now);
+        }
         void CheckRoute(DateTime now){
             if(client!=live || !client.Alive){CancelRoute();return;}
+            if(automatic!=null && !landCheck){
+                try{AdvanceDirect(now);}
+                catch(Exception ex){
+                    var message=ex.Message;
+                    if(automatic!=null && automatic.Step==VillageRoute.Phase.Prompt)
+                        message+=" 若仍显示据点确认框，请按 Esc 取消。";
+                    CancelRoute();Notice(message,true);
+                }
+                return;
+            }
             if(client.Armed && !client.MenuOpen){
                 if(settle==DateTime.MinValue)settle=now.AddMilliseconds(1200);
                 if(now<settle)return;
-                client.ResetRoute();landCheck=true;lastCountdown=-1;
-                expires=now.AddSeconds(20);checkAt=now;
+                BeginLanding(now);
             }
             if(now>=expires){
                 bool waiting=landCheck,armed=client.Armed;
@@ -122,20 +145,24 @@ namespace Ys8Gear {
             try{here=live.PlayerSpot();}catch(IOException){return;}
             if(here==null || here.Map!=pending.Map)return;
             if(here.Distance(pending)>4 || Math.Abs(here.Z-pending.Z)>3)return;
-            var prev=departure;var target=pending;bool back=isReturn;
+            var prev=departure;var target=pending;bool back=isReturn,direct=automatic!=null;
             CancelRoute();RememberTrip(prev,back);
             if(tabIndex==5){
                 if(desk!=null && desk.Visibility==Visibility.Visible)desk.Observe(true);
                 else RefreshTravel();
             }
-            Notice("已到达"+Destination(target)+"，水晶已还原。");
+            Notice("已到达"+Destination(target)+(direct?"。":"，水晶已还原。"));
         }
         void RouteTick(){
             bool a=BindingKeys.Held(12),b=BindingKeys.Held(13),key=BindingKeys.Held(14);
             bool save=a&&!pressed9,go=b&&!pressed10,hit=key&&!keyHeld;
             pressed9=a;pressed10=b;keyHeld=key;
             try{
-                if(pending!=null)CheckRoute(DateTime.UtcNow);
+                if(pending!=null){
+                    bool direct=automatic!=null;
+                    CheckRoute(DateTime.UtcNow);
+                    if(direct)return;
+                }
                 if(!(save || go || hit) || !Ready || !live.InFront() || Down(17) || Down(18) || Down(91) || Down(92))return;
                 if(travelKeys.IsChecked==true){
                     if(save){CapturePlace();return;}

@@ -88,7 +88,7 @@ namespace Ys8Gear {
             const string tip="滚轮缩放  ·  右键拖动";
             var hint=T(tip,13);SingleLine(hint);hint.TextAlignment=TextAlignment.Right;
             var legend=Row("37,45,45,45,45,45,*",MapLabel("● 你","#125981"),MapLabel("▣ 宝箱","#86511C"),MapLabel("◆ 水晶","#165880"),MapLabel("● 标记","#09776E"),MapLabel("◎ 落点","#B13D24"),MapLabel("！剧情","#9E530E"),hint);
-            var keys=Row("*,*",travelKeys,nativeKey);
+            var keys=Row("*,*,103",travelKeys,nativeKey,TravelSwitch());
             travelKeys.FontSize=nativeKey.FontSize=13;
             travelKeys.ToolTip="仅在游戏窗口处于前台时生效。返回最近记录或你选定的标记。";
             nativeKey.ToolTip="游戏区域地图里按此键选择地面或宝箱。指定跨图目标后该键临时生效。";
@@ -210,7 +210,7 @@ namespace Ys8Gear {
             returnButton.IsEnabled=any && Ready && pending==null && !(far && pursuit);
             returnButton.Content=far?(pursuit?"剧情限制":"跨图返回"):"返回标记";
             marks.ToolTip=any?selectedMark.BookmarkTitle+"  ·  "+selectedMark.Map:"先点「记录当前」保存位置。";
-            returnButton.ToolTip=far && pursuit?"先完成漂流村的追击剧情，标记会保留。":far?"先设为目标，再在游戏地图对准蓝色水晶，按 "+BindingKeys.Name(14)+" 确认。":"回到所选标记。";
+            returnButton.ToolTip=far && pursuit?"先完成漂流村的追击剧情，标记会保留。":far?CrossTip:"回到所选标记。";
         }
         Spot Here(){
             Need();var p=live.PlayerSpot();
@@ -266,7 +266,7 @@ namespace Ys8Gear {
             goBack.IsEnabled=history.Count>0 && Ready && pending==null && !(pursuit && history.Last().Map!=region);
             goBack.Content=history.Count==0?"回到上一步":"上一步  ·  "+history.Count;
             goBack.ToolTip=history.Count==0?"本次游戏中，可原路退回最近 8 次传送。":
-                "返回"+catalog.Maps.Get(history.Last().Map).Title+"  ·  跨图需要水晶";
+                "返回"+catalog.Maps.Get(history.Last().Map).Title+"  ·  "+(DirectMode?"自动跨图":"手动水晶");
         }
         void ClearTrip(){
             history.Clear();ShowHistory();if(desk!=null)desk.RefreshTrip();
@@ -332,7 +332,7 @@ namespace Ys8Gear {
                 (to.Id>0?Stock.ById[Spot.Rewards[to.Id][1]].Name+"  ·  ":"")+to.Delta(at);
             layers.Visibility=ready?Visibility.Visible:Visibility.Hidden;
             layers.IsEnabled=ready && layers.Items.Count>1;
-            goPoint.IsEnabled=ready && pending==null && !(remote && pursuit);goPoint.Content=remote?"设为跨图目标":"传送到此";
+            goPoint.IsEnabled=ready && pending==null && !(remote && pursuit);goPoint.Content=remote && !DirectMode?"设为跨图目标":"传送到此";
         }
         void ClearGoal(){
             terrain.Goal=null;layers.ItemsSource=null;TargetText();terrain.InvalidateVisual();
@@ -350,7 +350,7 @@ namespace Ys8Gear {
                 var mesh=ChartFor(code);
                 var options=terrain.Options(code,mesh,x,y,p.Z);
                 layers.ItemsSource=options;layers.SelectedIndex=0;
-                Say(code!=region?"已选相邻场景，跨图时需要使用蓝色水晶。":options.Length>1?"这里有多层地面，可在右侧切换高度。":"落点已选。");
+                Say(code!=region?"已选相邻场景。"+CrossTip:options.Length>1?"这里有多层地面，可在右侧切换高度。":"落点已选。");
             }catch(Exception e){ClearGoal();Say(e.Message,true);}
         }
         void SelectTravel(Spot p){layers.ItemsSource=new[]{p};layers.SelectedIndex=0;}

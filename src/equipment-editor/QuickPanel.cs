@@ -94,7 +94,7 @@ namespace Ys8Gear {
                 if(pending!=null && transient){transient=false;ShowInTaskbar=true;}
                 w.Close();
                 if(pending!=null)Dispatcher.BeginInvoke(new Action(()=>{
-                    if(pending!=null && !closed)Notice("前往"+Destination(pending)+"。请打开区域地图，对准蓝色水晶按 "+BindingKeys.Name(14)+"。");
+                    if(pending!=null && automatic==null && !closed)Notice("前往"+Destination(pending)+"。请打开区域地图，对准蓝色水晶按 "+BindingKeys.Name(14)+"。");
                 }));
             }catch(Exception ex){message.Text=ex.Message;}
         };

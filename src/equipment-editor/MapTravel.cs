@@ -208,13 +208,10 @@ namespace Ys8Gear {
                 route.RemoveAt(route.Count-1);
             }
         }
-        internal void ArmRoute(Spot to,Aim aim){
-            if(Armed || aim==null || aim.Crystal<0)throw new IOException("请对准已解锁的蓝色水晶石。");
-            ValidateRoute(to);
-            warpOwner=IslandRoot();warpMenu=aim.Menu;
-            warpTable=Pointer(module+WarpData);warpStrings=Pointer(module+WarpData+8);
-            if(warpStrings-warpTable!=90*80)throw new IOException("水晶石表不匹配。");
-            var rows=Read(warpTable,90*80);
+        int WarpRow(Aim aim,out long table,out long names,out byte[] rows){
+            table=Pointer(module+WarpData);names=Pointer(module+WarpData+8);
+            if(names-table!=90*80)throw new IOException("水晶石表不匹配。");
+            rows=Read(table,90*80);
             int pos=-1;
             for(int i=0;i<rows.Length;i+=80){
                 if(BitConverter.ToInt32(rows,i)!=aim.Crystal)continue;
@@ -222,8 +219,24 @@ namespace Ys8Gear {
                 pos=i;
             }
             if(pos<0)throw new IOException("这里没有可借用的水晶，请换一颗蓝色水晶。");
+            if(BitConverter.ToInt32(rows,pos+12)!=aim.Page)throw new IOException("据点所在区域已变化。");
+            return pos;
+        }
+        internal void ArmRoute(Spot to,Aim aim){
+            PrepareTravel(to,aim,delegate{
+                var current=Crosshair();
+                return current.Crystal==aim.Crystal && current.Page==aim.Page && current.Overview==aim.Overview && current.Scene==aim.Scene;
+            });
+        }
+        // Both paths use the same validated data changes and the same conditional restore.
+        void PrepareTravel(Spot to,Aim aim,Func<bool> stillSelected){
+            if(Armed || aim==null || aim.Crystal<0)throw new IOException("请对准已解锁的蓝色水晶石。");
+            ValidateRoute(to);
+            warpOwner=IslandRoot();warpMenu=aim.Menu;
+            byte[] rows;
+            int pos=WarpRow(aim,out warpTable,out warpStrings,out rows);
             int offset=BitConverter.ToInt32(rows,pos+44);
-            if(offset<1 || offset>0x1450 || BitConverter.ToInt32(rows,pos+12)!=aim.Page)throw new IOException("水晶石数据不匹配。");
+            if(offset<1 || offset>0x1450)throw new IOException("水晶石数据不匹配。");
             var path=Part(warpStrings+offset,Encoding.ASCII.GetBytes("map/"+to.Map+"/"+to.Map+".arg\0"));
             var start=Encoding.ASCII.GetString(path.Before);
             if(!Regex.IsMatch(start,@"^map/(mp\d{4})/\1\.arg\0$"))throw new IOException("请换一颗普通水晶石。");
@@ -231,9 +244,8 @@ namespace Ys8Gear {
             if(!catalog.Maps.Places.Any(t=>t.Type=="传送点" && t.Map==start.Substring(4,6) &&
                 Math.Abs(t.X-BitConverter.ToSingle(xyz.Before,0))<.01 && Math.Abs(t.Y-BitConverter.ToSingle(xyz.Before,4))<.01 &&
                 Math.Abs(t.Z-BitConverter.ToSingle(xyz.Before,8))<.01))throw new IOException("水晶石已变化，请重新开地图。");
-            var current=Crosshair();
-            if(current.Crystal!=aim.Crystal || current.Page!=aim.Page || current.Overview!=aim.Overview || current.Scene!=aim.Scene || !MenuOpen || TravelRoot()!=warpOwner)
-                throw new IOException("水晶选择已变化，请重新对准。");
+            if(!MenuOpen || TravelRoot()!=warpOwner || !stillSelected())
+                throw new IOException("地图或传送选择已变化，请重新选点。");
             if(xyz.Before.SequenceEqual(xyz.After) && path.Before.SequenceEqual(path.After))
                 throw new IOException("水晶本就通往这里，可直接使用游戏内移动。");
             try{

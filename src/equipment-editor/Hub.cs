@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 
 namespace Ys8Gear {
  internal sealed partial class Workshop {
-    const string HubTitle="伊苏 VIII 修改器  ·  R54";
+    const string HubTitle="伊苏 VIII 修改器  ·  R55";
     const int Navigate=0x8000+431;
     static readonly string[] names={"实时背包","换装方案","战斗辅助","探索与村落","地点速传","地图传送","人物与技能","装备属性","难度与成就","海岛试炼","冒险总览","快捷键","方案与开关","存档时光机","冒险能力","更新与诊断"};
     static readonly string[] routes={"--workshop","--sets","--assist","--island","--places","--map","--character","--equipment","--journey","--trials","--home","--keys","--plans","--vault","--adventure","--support"};

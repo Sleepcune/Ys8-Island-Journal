@@ -125,7 +125,7 @@ namespace Ys8Gear {
             return Row("*,402",Editor.Card(panel),Editor.Card(new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=Stack(goal,coords,location,distance,
                 Row("*,102,100",Do("传送到附近",()=>GoSpot(Target),true),Do("查看地图",()=>Atlas(Target).ShowDialog()),guideCancel),
                 guideRoute,T("附近传送点",18),via,
-                T("跨图需借用已解锁的蓝色水晶。选择目标后按提示操作。",13))}));
+                TravelSwitch())}));
         }
         DateTime nextGuidePoll;
         void ReadMarks(bool polling=false){

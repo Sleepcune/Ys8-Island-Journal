@@ -58,7 +58,7 @@ namespace Ys8Gear
                 throw new IOException("无法连接游戏。");
             }
         }
-        public void Dispose(){try{if(ToolMode!=0 && Alive)try{ToggleTools(0);}catch(IOException){} if(Previewing)RestoreRule();}finally{handle.Dispose();}}
+        public void Dispose(){try{if(Armed && Alive)ResetRoute();if(ToolMode!=0 && Alive)try{ToggleTools(0);}catch(IOException){} if(Previewing)RestoreRule();}finally{handle.Dispose();}}
 
         byte[] Read(long at,int size)
         {

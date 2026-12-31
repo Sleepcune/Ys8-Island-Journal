@@ -68,6 +68,7 @@ namespace Ys8Gear {
             // return history remain owned by Workshop, including F9 / F10.
             readonly Grid trips=new Grid();
             internal readonly CheckBox markKeys=Check("标记快捷键");
+            readonly CheckBox directHome,directArea;
             readonly ComboBox markList=new ComboBox{DisplayMemberPath="BookmarkTitle",MaxDropDownHeight=250};
             internal readonly Button record,recall,undoTrip,cancel;
             internal readonly TextBlock directions=T("",13);
@@ -136,8 +137,10 @@ namespace Ys8Gear {
                         Source=host.travelKeys,Mode=System.Windows.Data.BindingMode.TwoWay});
                     markKeys.SetBinding(ToolTipProperty,new System.Windows.Data.Binding("Content"){Source=host.travelKeys});
                 }
-                header=Row("*,126,98",heading,markKeys,home);
-                top=Row("78,*,98",back,detailTitle,B(host.FileOnly?"进度副本":"当前场景",()=>host.ShowIsland(false)));
+                directHome=host.TravelSwitch();directArea=host.TravelSwitch();
+                directHome.Visibility=directArea.Visibility=Visibility.Collapsed;
+                header=Row("*,108,112,98",heading,directHome,markKeys,home);
+                top=Row("78,*,108,98",back,detailTitle,directArea,B(host.FileOnly?"进度副本":"当前场景",()=>host.ShowIsland(false)));
                 var heads=new Grid();heads.Children.Add(header);heads.Children.Add(top);
                 MapDock(map,heads,Dock.Top,9);
                 locate=B("定位",Locate);locate.ToolTip="回到角色或所选存档的场景";
@@ -288,6 +291,8 @@ namespace Ys8Gear {
                 if(host.FileOnly)return;
                 bool moving=host.pending!=null,show=IsCurrent && !moving;
                 markKeys.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+                directHome.Visibility=directArea.Visibility=markKeys.Visibility;
+                cancel.IsEnabled=!host.Confirming;
                 trips.Visibility=show || moving?Visibility.Visible:Visibility.Collapsed;
                 progress.Visibility=moving?Visibility.Visible:Visibility.Collapsed;
                 shortcuts.Visibility=show?Visibility.Visible:Visibility.Collapsed;
@@ -305,7 +310,7 @@ namespace Ys8Gear {
                     markList.IsEnabled=p!=null;recall.IsEnabled=blocked=="";
                     recall.Content=p==null?"尚无标记":blocked==""?"返回标记":survey.Locked?"剧情限制":
                         !survey.Visited.Contains(p.Map)?"未到访":"仅同图";
-                    recall.ToolTip=blocked!=""?blocked:p.Map==survey.Here?"回到 "+p.Title:"前往 "+host.Destination(p)+"，需用游戏内水晶确认。";
+                    recall.ToolTip=blocked!=""?blocked:p.Map==survey.Here?"回到 "+p.Title:"前往 "+host.Destination(p)+"。"+host.CrossTip;
                     ToolTipService.SetShowOnDisabled(recall,true);
                     int n=host.history.Count;
                     undoTrip.Content=n==0?"上一步":"上一步 "+n;
@@ -797,11 +802,11 @@ namespace Ys8Gear {
                 if(host.pending!=null)why="已有跨图目标";
                 bool far=survey!=null && p.Map!=survey.Here;
                 go.IsEnabled=why.Length==0;
-                go.Content=go.IsEnabled?(far?"设为跨图目标":"传送到此"):why=="离线预览"?"仅预览":why.StartsWith("追击")?"剧情限制":why=="缺少到访记录"?"未到访":"暂停传送";
-                string state=why.Length>0?why:far?"跨图需蓝色水晶 · "+BindingKeys.Name(14):"同图可传送";
+                go.Content=go.IsEnabled?(far && !host.DirectMode?"设为跨图目标":"传送到此"):why=="离线预览"?"仅预览":why.StartsWith("追击")?"剧情限制":why=="缺少到访记录"?"未到访":"暂停传送";
+                string state=why.Length>0?why:far?(host.DirectMode?"自动跨图 · 无需手动选水晶":"跨图需蓝色水晶 · "+BindingKeys.Name(14)):"同图可传送";
                 string pos=string.Format("{0}   ·   X {1:0.0}    Y {2:0.0}",p.Map,p.X,p.Y);
                 hint.Text=pos+"\n"+state+(level.Items.Count>1?"  ·  请确认楼层":"");
-                go.ToolTip=why.Length!=0?why:far?"选定目标后，到游戏地图对准可用的蓝色水晶，按 "+BindingKeys.Name(14)+" 后确认移动。":"移动到所选地面。";
+                go.ToolTip=why.Length!=0?why:far?host.CrossTip:"移动到所选地面。";
                 if(p.Story!=null)hint.Text=state+"\n靠近落点可能触发剧情，请先存档。";
             }
             internal void Travel(){

@@ -12,8 +12,8 @@ using System.Web.Script.Serialization;
 namespace Ys8Gear {
  internal sealed class PublicRelease {
     internal const string Project="https://github.com/Sleepcune/Ys8-Island-Journal";
-    internal const string Current="v1.0.0-rc.9";
-    internal const int Revision=54;
+    internal const string Current="v1.0.0-rc.10";
+    internal const int Revision=55;
     internal string Tag,Summary;
     internal bool Preview;
     internal string Page{get{return Project+"/releases/tag/"+Tag;}}

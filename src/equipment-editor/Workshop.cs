@@ -115,6 +115,7 @@ namespace Ys8Gear
             motion.Interval=TimeSpan.FromMilliseconds(30);
             motion.Tick+=(o,e)=>Move();
             Closing+=(o,e)=>{
+                if(Confirming){e.Cancel=true;Say("正在切换场景，请稍后关闭。");return;}
                 if(updating || !ConfirmExit()){e.Cancel=true;return;}
                 try{CancelRoute();}catch(Exception ex){Say(ex.Message,true);e.Cancel=true;return;}
                 if(live!=null && live.Alive && live.DropOn){
